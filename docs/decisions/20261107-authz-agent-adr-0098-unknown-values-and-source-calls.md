@@ -65,7 +65,7 @@ denies too, so legacy fails the whole decision (`ic72-sub-array`, whose token ha
 reads no roles from it). `subject.roles CONTAINS 'X'` is false there and the rest of the condition is evaluated
 (`ic72-sub-array`). By the source code of legacy, `IS NOT EMPTY` fails the whole decision there as `IS EMPTY` does,
 `NOT CONTAINS`, `NOT CONTAINS ANY`, and `IS NOT SUBSET` are true there, and the claim `[]` is an ordinary empty list,
-over which `IS EMPTY` and `NOT CONTAINS 'X'` are true. No golden records these answers.
+over which `IS EMPTY` and `NOT CONTAINS 'X'` are true.
 
 ## Decision
 
@@ -198,8 +198,8 @@ it, answer 200, and read each value from its source at most once per request and
      `subject.x == 'finance'` over a TOKEN PIP lets the requester pass in this way (`r63ob-check-token`,
      `ob75-check-token`, requests `read-as-a-user`), and so can a DENY rule that would apply without the claim, such as
      `subject.x IS NULL`, which no golden records;
-  9. in an agent with obligations off, a request with `obligations=true` for a subject without roles gets the decision of
-     the policies, where legacy with obligations on answers 500 (R3).
+  9. in an agent with obligations off, a request with `obligations=true` for a subject without roles gets the decision
+     of the policies, where legacy with obligations on answers 500 (R3).
 
 #### Telemetry
 
