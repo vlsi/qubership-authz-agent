@@ -1237,8 +1237,8 @@ func TestContainsAnyAndItsNegationOfASingleOddListAgainstAListWithANull(t *testi
 
 // CONTAINS and NOT CONTAINS compare a GENERAL PIP with a GENERAL or a HEADER
 // PIP. With a one-element list of a non-string (SINGLE_ODD) on the left and a
-// list of several values on the right, both operators are false, and a null
-// in the left list fails the PIP. ALLOW under DENY_UNLESS_PERMIT tells true
+// list of several values on the right, both operators are false, also where
+// the left list holds a null. ALLOW under DENY_UNLESS_PERMIT tells true
 // from the rest, and DENY under PERMIT_UNLESS_DENY tells false from the rest.
 func TestContainsBetweenTwoPIPs(t *testing.T) {
 	noflat := DefaultOptions()
@@ -1273,24 +1273,24 @@ func TestContainsBetweenTwoPIPs(t *testing.T) {
 			"subject.g CONTAINS subject.h", "SINGLE_ODD", `[{"k": "a"}]`, ab, `"n"`, true},
 		{"CONTAINS of a listed null and a GENERAL list is not true", "DENY_UNLESS_PERMIT", "ALLOW",
 			"subject.g CONTAINS subject.h", "SINGLE_ODD", `[null]`, ab, `"n"`, false},
-		{"CONTAINS of a listed null and a GENERAL list is not false", "PERMIT_UNLESS_DENY", "DENY",
-			"subject.g CONTAINS subject.h", "SINGLE_ODD", `[null]`, ab, `"n"`, false},
+		{"CONTAINS of a listed null and a GENERAL list is false", "PERMIT_UNLESS_DENY", "DENY",
+			"subject.g CONTAINS subject.h", "SINGLE_ODD", `[null]`, ab, `"n"`, true},
 		{"NOT CONTAINS of a listed boolean and a GENERAL list is not true", "DENY_UNLESS_PERMIT", "ALLOW",
 			"subject.g NOT CONTAINS subject.h", "SINGLE_ODD", `[true]`, ab, `"n"`, false},
 		{"NOT CONTAINS of a listed boolean and a GENERAL list is false", "PERMIT_UNLESS_DENY", "DENY",
 			"subject.g NOT CONTAINS subject.h", "SINGLE_ODD", `[true]`, ab, `"n"`, true},
 		{"NOT CONTAINS of a listed null and a GENERAL list is not true", "DENY_UNLESS_PERMIT", "ALLOW",
 			"subject.g NOT CONTAINS subject.h", "SINGLE_ODD", `[null]`, ab, `"n"`, false},
-		{"NOT CONTAINS of a listed null and a GENERAL list is not false", "PERMIT_UNLESS_DENY", "DENY",
-			"subject.g NOT CONTAINS subject.h", "SINGLE_ODD", `[null]`, ab, `"n"`, false},
+		{"NOT CONTAINS of a listed null and a GENERAL list is false", "PERMIT_UNLESS_DENY", "DENY",
+			"subject.g NOT CONTAINS subject.h", "SINGLE_ODD", `[null]`, ab, `"n"`, true},
 		{"CONTAINS of a listed boolean and a HEADER list is false", "PERMIT_UNLESS_DENY", "DENY",
 			"subject.g CONTAINS subject.r", "SINGLE_ODD", `[true]`, ab, `"n"`, true},
-		{"CONTAINS of a listed null and a HEADER list is not false", "PERMIT_UNLESS_DENY", "DENY",
-			"subject.g CONTAINS subject.r", "SINGLE_ODD", `[null]`, ab, `"n"`, false},
+		{"CONTAINS of a listed null and a HEADER list is false", "PERMIT_UNLESS_DENY", "DENY",
+			"subject.g CONTAINS subject.r", "SINGLE_ODD", `[null]`, ab, `"n"`, true},
 		{"NOT CONTAINS of a listed boolean and a HEADER list is false", "PERMIT_UNLESS_DENY", "DENY",
 			"subject.g NOT CONTAINS subject.r", "SINGLE_ODD", `[true]`, ab, `"n"`, true},
-		{"NOT CONTAINS of a listed null and a HEADER list is not false", "PERMIT_UNLESS_DENY", "DENY",
-			"subject.g NOT CONTAINS subject.r", "SINGLE_ODD", `[null]`, ab, `"n"`, false},
+		{"NOT CONTAINS of a listed null and a HEADER list is false", "PERMIT_UNLESS_DENY", "DENY",
+			"subject.g NOT CONTAINS subject.r", "SINGLE_ODD", `[null]`, ab, `"n"`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree := tenantWithSetAndPIPs(t, tc.alg, tc.effect, tc.condition, pips)

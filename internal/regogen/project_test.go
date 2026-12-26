@@ -483,7 +483,7 @@ func TestAGeneralListOfOneValueIsComparedOnTheRightOfEqAndContains(t *testing.T)
 		{"subject.g CONTAINS 'x'", `["x", "x"]`, `""`, "T"},
 	} {
 		t.Run(tc.condition+" with "+tc.g+" and "+tc.a, func(t *testing.T) {
-			values := map[string]Resolved{g: asPIPList(resolved(t, "VALUE", tc.g)), keyA: resolved(t, "VALUE", tc.a)}
+			values := map[string]Resolved{g: resolved(t, "VALUE", tc.g), keyA: resolved(t, "VALUE", tc.a)}
 			if got := leafOutcomeWithPIPs(t, tc.condition, generalPIPs, DefaultOptions(), values); got != tc.want {
 				t.Errorf("%s with subject.g = %s and resource.a = %s is %s, want %s", tc.condition, tc.g, tc.a, got,
 					tc.want)

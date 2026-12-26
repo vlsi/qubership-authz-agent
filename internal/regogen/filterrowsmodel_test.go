@@ -991,6 +991,12 @@ func valueSubjects(t *testing.T) []diffSubject {
 			s.g, s.name = string(st), fmt.Sprintf("g=%s %s", st, v)
 			s.values[`["subj","g"]`] = resolved(t, string(st), v)
 			out = append(out, s)
+			if strings.Contains(v, ",") {
+				several := newDiffSubject(t, "x", "x", "x")
+				several.g, several.name = s.g, s.name+", several values"
+				several.values[`["subj","g"]`] = asPIPList(s.values[`["subj","g"]`])
+				out = append(out, several)
+			}
 		}
 	}
 	return out

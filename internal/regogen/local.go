@@ -146,12 +146,7 @@ func readHeader(decl *policyir.PIP, headers map[string]string, source *localSour
 	if !ok || hv == "" {
 		return Resolved{State: spectables.StatePIPEmpty}
 	}
-	r := pipList(splitItems(hv))
-	if r.State == spectables.StateValue {
-		_, list := r.Value.([]jsonvalue.Value)
-		r.PIPList = list
-	}
-	return r
+	return pipList(splitItems(hv))
 }
 
 // latin1 reads the bytes of a header value as ISO-8859-1, each byte one
@@ -267,7 +262,7 @@ func splitItems(s string) []jsonvalue.Value {
 }
 
 // pipList is a list a PIP gives, its repeats dropped: PIP_EMPTY for none,
-// the value itself for one, the list for more.
+// the value itself for one, a list also, and the PIP list for more.
 func pipList(l []jsonvalue.Value) Resolved {
 	l = dedupe(l)
 	switch len(l) {
@@ -276,5 +271,5 @@ func pipList(l []jsonvalue.Value) Resolved {
 	case 1:
 		return Resolved{State: spectables.StateValue, Value: l[0]}
 	}
-	return Resolved{State: spectables.StateValue, Value: l}
+	return Resolved{State: spectables.StateValue, Value: l, PIPList: true}
 }

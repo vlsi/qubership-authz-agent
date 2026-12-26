@@ -105,7 +105,7 @@ func TestAnInvalidLastItemStopsTheWholeBulkBeforeTheFirstPIPCall(t *testing.T) {
 func TestAnIndexFailureInReadLeavesWriteAllowed(t *testing.T) {
 	r := New(Config{BulkWorkers: 4}, tab(t), quiet{})
 	pips := `{"tenantId":"a","name":"subject.t","pipType":"TOKEN","claim":"t","defaultValue":"0e0,0e1,0e2,0e3,0e4,0e5,0e6,0e7,0e8,0e9,0e10,0e11,0e12,0e13,0e14,0e15"}`
-	first := strings.Replace(set("a", "subject.t IS NOT NULL"), "operation == 'read'", "true", 1)
+	first := strings.Replace(set("a", "subject.t IS NOT EMPTY"), "operation == 'read'", "true", 1)
 	second := strings.NewReplacer("s-a", "other", `"p"`, `"p2"`, `"r"`, `"r2"`).Replace(set("a", "subject.t IS SUBSET resource.a"))
 	load(t, r, pips, first, second)
 	for _, ops := range [][]string{{"write"}, {"read"}, {"write", "write"}, {"read", "write"}, {"write", "read"}} {

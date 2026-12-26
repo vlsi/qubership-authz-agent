@@ -485,7 +485,7 @@ does not let a request bypass a [value limit](#the-limits-on-the-size-of-a-value
 ## Comparisons in conditions
 
 The rules by which a condition compares two values are
-[ADR-0083](../../docs/decisions/20261024-authz-agent-adr-0083-operands-as-java-values.md). Two of them change what a
+[ADR-0083](../../docs/decisions/20261024-authz-agent-adr-0083-operands-as-java-values.md). The ones below change what a
 policy author can write and what a client can receive.
 
 ### Case
@@ -537,7 +537,19 @@ CONTAINS` with it on the left. It fails `CONTAINS ANY` and `NOT CONTAINS ANY` wi
 the right holds a `null` too. The list `[null]` that a GENERAL or FILTERED PIP returns fails `CONTAINS ANY` on the left
 whatever the right holds. A longer list of `null` alone, and one of any length in a claim, is read as the value `null`
 and not as a list. A rule whose condition depends on such a comparison denies the resource, and check/filter answers
-DENY. Return the list without the `null`.
+DENY. Return the list without the `null`. The two paragraphs below name the operands that make the comparison false
+whatever the other list holds: a PIP with several values that is read as one value, and the word `null`.
+
+A PIP that returns several different values, such as the header `v,w`, equals no single value. `==`, `!=`, `<`, `<=`,
+`>`, `>=`, `IS NULL`, and `IS NOT NULL` over it are false. So are `IN`, `NOT IN`, `MATCH`, and `NOT MATCH` with it on
+the left, and `CONTAINS` and `NOT CONTAINS` with it on the right. The rest of the condition or of the target keeps its
+value, also when the other operand failed. To test such a PIP, use an operator that reads a list, such as
+`subject.p CONTAINS 'v'`. A value that the PIP repeats, as in `v,v`, is that one value.
+
+The word `null` in a comparison reads the attribute of the resource named `null`. Where the resource has no such
+attribute, or it is `null` or `[]`, `resource.x == null` and `resource.x != null` are both false. To test for a missing
+value, write `resource.x IS NULL` or `resource.x IS NOT NULL`. On the right of `MATCH` and `NOT MATCH`, `null` is the
+text of the pattern.
 
 A rule with no `effect` counts as `NOT_APPLICABLE`: it neither permits nor denies, so under `PERMIT_UNLESS_DENY` the
 resource it was written to deny is allowed. The internal `/health` lists each such rule under the tenant's `warnings`.

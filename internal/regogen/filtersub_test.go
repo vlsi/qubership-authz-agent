@@ -115,7 +115,7 @@ func generalPIP(pipType string) placeholderProducer {
 		v := Resolved{State: state}
 		switch state {
 		case spectables.StateValue:
-			v = resolved(t, "VALUE", `["x", "q"]`)
+			v = asPIPList(resolved(t, "VALUE", `["x", "q"]`))
 		case spectables.StateSingleOdd:
 			v = resolved(t, "SINGLE_ODD", `[1]`)
 		}
@@ -458,7 +458,7 @@ func TestAPlaceholderValueIsWrittenAsTheSourceReturnedIt(t *testing.T) {
 		return placeholderSetup{name: "subject.h", req: Request{Headers: map[string]string{"x-t": value}},
 			pips: `{"name": "subject.h", "pipType": "HEADER", "header": "X-T"}`}
 	}
-	answer := resolved(t, "VALUE", `["${subject.id}", "q"]`)
+	answer := asPIPList(resolved(t, "VALUE", `["${subject.id}", "q"]`))
 	general := placeholderSetup{name: "subject.g", answer: &answer,
 		pips: `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g", "requestAttributes": {}}`,
 		req:  Request{Values: map[string]Resolved{specKey("subj", "id"): {State: spectables.StateValue, Value: "u1"}}}}
@@ -489,6 +489,12 @@ func TestAListItemIsWrittenAsItsJavaText(t *testing.T) {
 			pips: `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g", "requestAttributes": {}}`}
 	}
 	listAnswer := func(body string) placeholderSetup {
+		answer := asPIPList(resolved(t, "VALUE", body))
+		return placeholderSetup{name: "subject.g", answer: &answer,
+			pips: `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g", "requestAttributes": {}}`}
+	}
+	// the answer holds one value, a list
+	oneList := func(body string) placeholderSetup {
 		answer := resolved(t, "VALUE", body)
 		return placeholderSetup{name: "subject.g", answer: &answer,
 			pips: `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g", "requestAttributes": {}}`}
@@ -510,6 +516,7 @@ func TestAListItemIsWrittenAsItsJavaText(t *testing.T) {
 		{"a boolean of a GENERAL PIP answer", general(`[true]`), `c=in=("true")`},
 		{"a fraction of a permission scope grant", scope(jsonvalue.Number("2.0")), `c=in=("2.0")`},
 		{"a null of a GENERAL PIP answer", listAnswer(`["a", null]`), `c=in=("None", "a")`},
+		{"a repeated item of the one list of a GENERAL PIP answer", oneList(`["a", "b", "a"]`), `c=in=("a", "b")`},
 		{"a null of a permission scope grant", scope(nil), `c=in=("None")`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

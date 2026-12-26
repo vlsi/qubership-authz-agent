@@ -128,17 +128,13 @@ func TestALookupLimitOnADefaultDependsOnTheComparison(t *testing.T) {
 	for i := range numbers {
 		numbers[i] = fmt.Sprintf("0e%d", i)
 	}
-	for _, source := range []struct{ decl, withoutLookup string }{
-		{`"pipType":"HEADER","header":"X-H"`, "deny"},
-		{`"pipType":"TOKEN","claim":"h"`, "permit"},
-	} {
-		decl := source.decl
+	for _, decl := range []string{`"pipType":"HEADER","header":"X-H"`, `"pipType":"TOKEN","claim":"h"`} {
 		pip := fmt.Sprintf(`{"name":"subject.h",%s,"defaultValue":%q}`, decl, strings.Join(numbers, ","))
 		for _, tc := range []struct {
 			condition, want string
 			faults          int
 		}{
-			{"subject.h IS NOT NULL", source.withoutLookup, 0},
+			{"subject.h IS NOT EMPTY", "permit", 0},
 			{"subject.h IS SUBSET resource.a", "unknown", 1},
 		} {
 			m, err := Generate(tenantWithSetAndPIPs(t, "DENY_UNLESS_PERMIT", "ALLOW", tc.condition, pip), table(t), agentOptions())
@@ -166,12 +162,9 @@ func TestBulkRefusesTheDefaultOnlyForItemsThatNeedItsIndex(t *testing.T) {
 	for i := range items {
 		items[i] = fmt.Sprintf("0e%d", i)
 	}
-	for _, source := range []struct{ decl, write string }{
-		{`"pipType":"TOKEN","claim":"t"`, "permit"},
-		{`"pipType":"HEADER","header":"X-T"`, "deny"},
-	} {
-		pip := fmt.Sprintf(`{"name":"subject.t",%s,"defaultValue":%q}`, source.decl, strings.Join(items, ","))
-		tree := tenantWithSetAndPIPs(t, "DENY_UNLESS_PERMIT", "ALLOW", "subject.t IS NOT NULL", pip)
+	for _, decl := range []string{`"pipType":"TOKEN","claim":"t"`, `"pipType":"HEADER","header":"X-T"`} {
+		pip := fmt.Sprintf(`{"name":"subject.t",%s,"defaultValue":%q}`, decl, strings.Join(items, ","))
+		tree := tenantWithSetAndPIPs(t, "DENY_UNLESS_PERMIT", "ALLOW", "subject.t IS NOT EMPTY", pip)
 		other := tenantWithSetAndPIPs(t, "DENY_UNLESS_PERMIT", "ALLOW", "subject.t IS SUBSET resource.a", pip).Sets[0]
 		other.ID = "s2"
 		other.Target = nil
@@ -184,7 +177,7 @@ func TestBulkRefusesTheDefaultOnlyForItemsThatNeedItsIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(m.Failures) != 1 || !strings.Contains(m.Failures[0].Reason.String(), "defaultValue") {
-			t.Errorf("%s: failures = %+v, want one defaultValue fault", source.decl, m.Failures)
+			t.Errorf("%s: failures = %+v, want one defaultValue fault", decl, m.Failures)
 		}
 		for _, ops := range [][]string{{"read"}, {"write"}, {"write", "write"}, {"read", "write"}, {"write", "read"}} {
 			var bodies []Body
@@ -203,12 +196,12 @@ func TestBulkRefusesTheDefaultOnlyForItemsThatNeedItsIndex(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := source.write
+				want := "permit"
 				if b.Operation == "read" {
 					want = "unknown"
 				}
 				if got := evalInput(t, mm, in, "decision"); got != want {
-					t.Errorf("%s %v: %s = %v, want %s", source.decl, ops, b.Operation, got, want)
+					t.Errorf("%s %v: %s = %v, want %s", decl, ops, b.Operation, got, want)
 				}
 			}
 		}

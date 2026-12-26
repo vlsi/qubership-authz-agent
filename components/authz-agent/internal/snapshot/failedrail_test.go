@@ -17,6 +17,7 @@ package snapshot
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"authz-agent/internal/jsonvalue"
@@ -159,7 +160,9 @@ func TestAFailedPermissionScopeDeniesThroughAnIterate(t *testing.T) {
 // where a list of one null element leaves the comparison without an outcome,
 // as in TestADenyOverAComparisonThePIPValueLeavesWithoutAnOutcomeDenies. On
 // the left of CONTAINS ANY a null element ends the rule only against a right
-// list without one; with a null on both sides the values are compared.
+// list without one; with a null on both sides the values are compared. CONTAINS
+// with a PIP of several values on the right is false whatever the left holds
+// (ADR-0083 R16).
 func TestADenyOverAComparisonOfTwoPIPListsWithANullElement(t *testing.T) {
 	unknown := Result{Reason: ReasonUnknown}
 	for _, tc := range []struct {
@@ -172,8 +175,8 @@ func TestADenyOverAComparisonOfTwoPIPListsWithANullElement(t *testing.T) {
 			`["y", null]`, unknown, deny},
 		{"CONTAINS ANY of a list holding null and [null]", "subject.g CONTAINS ANY subject.h", `["y", null]`,
 			`[null]`, Result{Allowed: true}, allow},
-		{"CONTAINS of [null] and a list of two", "subject.g CONTAINS subject.h", `[null]`, `["a", "b"]`, unknown,
-			deny},
+		{"CONTAINS of [null] and a list of two", "subject.g CONTAINS subject.h", `[null]`, `["a", "b"]`,
+			Result{Allowed: true}, allow},
 		{"CONTAINS of [null] and a list of one", "subject.g CONTAINS subject.h", `[null]`, `["x"]`, unknown, deny},
 		{"CONTAINS of a list without null and a list of two", "subject.g CONTAINS subject.h", `["x"]`, `["a", "b"]`,
 			Result{Allowed: true}, allow},
@@ -190,6 +193,40 @@ func TestADenyOverAComparisonOfTwoPIPListsWithANullElement(t *testing.T) {
 			if got := filterOf(t, r, "a", "read"); got != tc.wantFilter {
 				t.Errorf("Filter(%s, g = %s, h = %s) = %s, want %s", tc.condition, tc.left, tc.right, got,
 					tc.wantFilter)
+			}
+		})
+	}
+}
+
+// The literal null reads the attribute of the resource named null, so the row
+// decides whether the null element of the PIP's list fails the comparison. No
+// dialect can write that row, and check/filter denies. Without a null element the
+// predicate of the rule stays.
+func TestOnlyANullElementFailsAFilterOverAListContainsTheLiteralNull(t *testing.T) {
+	for _, tc := range []struct {
+		op, body   string
+		want       Result
+		wantFilter string
+	}{
+		// each answer repeats one list, so its value is that list
+		{"CONTAINS", `[["x", null], ["x", null]]`, Result{Reason: ReasonUnknown}, deny},
+		{"NOT CONTAINS", `[["x", null], ["x", null]]`, Result{Reason: ReasonUnknown}, deny},
+		{"CONTAINS", `[["x", "y"], ["x", "y"]]`, Result{Reason: ReasonDenied}, condition("rsqlFilterCondition", "k!=1")},
+		{"NOT CONTAINS", `[["x", "y"], ["x", "y"]]`, Result{Allowed: true}, condition("rsqlFilterCondition", "k!=1")},
+	} {
+		t.Run(tc.op+" over "+tc.body, func(t *testing.T) {
+			srv, _ := pipServer(t, http.StatusOK, tc.body)
+			r := pipRegistry(t)
+			set := strings.Replace(denyBesideAllow("DENY_OVERRIDES", "subject.g "+tc.op+" null"),
+				`"effect": "DENY"`, `"effect": "DENY", "rsqlPredicate": "k==1"`, 1)
+			load(t, r, generalPIP(srv.URL, ""), set)
+			req := readDoc(t, "a", "y", 1)
+			req.Entries[0] = readEntry(t, `{"null": "x"}`)
+			if got := decide(t, r, req)[0]; got != tc.want {
+				t.Errorf("Decide over the resource {\"null\": \"x\"} = %+v, want %+v", got, tc.want)
+			}
+			if got := filterOf(t, r, "a", "read"); got != tc.wantFilter {
+				t.Errorf("Filter = %s, want %s", got, tc.wantFilter)
 			}
 		})
 	}

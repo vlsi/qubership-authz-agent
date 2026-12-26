@@ -411,9 +411,8 @@ const legend = `# Generated from the policies of one tenant; the comments name t
 # for eq, elements are equal by their exact shapes alone. The kind match is
 # MATCH of the regular expression <y>. A comparison is decided once for equal
 # arguments, so items of a bulk request that share both values share it.
-# A class is string, scalar (a number or a boolean), list, pip_list (a list
-# a HEADER, GENERAL, or FILTERED PIP builds from an answer of several
-# values, of any length where a GENERAL answer repeats one list),
+# A class is string, scalar (a number or a boolean), list, pip_list (the
+# list of a PIP with several values, two or more that differ),
 # list_with_null, nested_list (a list with a list or an object element),
 # object, or null. input.folded_roles holds the folded roles,
 # input.subject_groups the subject groups the request is in, input.m2m

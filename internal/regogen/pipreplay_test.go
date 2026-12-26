@@ -167,15 +167,10 @@ func pipAnswer(v Resolved, jp string) (int, string, error) {
 			// a body that repeats null gives null in state VALUE
 			body = []jsonvalue.Value{nil, nil}
 		case []jsonvalue.Value:
-			switch {
-			case v.PIPList && (len(x) < 2 || len(dedupe(x)) < len(x)):
-				// a body that repeats the list gives it, elements and
-				// repeats included, as a PIP list
+			body = x
+			if !v.PIPList {
+				// a body that repeats the list gives it as one value
 				body = []jsonvalue.Value{x, x}
-			case len(x) >= 2:
-				body = x
-			default:
-				return 0, "", fmt.Errorf("replay: no body gives the list %s", jsonvalue.Encode(x))
 			}
 		case *jsonvalue.Object:
 			if jp == "" {

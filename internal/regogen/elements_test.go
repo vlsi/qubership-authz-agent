@@ -448,10 +448,10 @@ func TestAPIPAnswerOfTooMuchTextReadsAsAFailedPIP(t *testing.T) {
 			Values: map[string]Resolved{keyA: resolved(t, "VALUE", `["z"]`), `["subj","g"]`: g}}, "decision")
 	}
 	failed := decision(resolved(t, "ERROR", ""))
-	if got := decision(resolved(t, "VALUE", textList("z", 1<<20))); got != "permit" {
+	if got := decision(asPIPList(resolved(t, "VALUE", textList("z", 1<<20)))); got != "permit" {
 		t.Errorf("decision with an answer of 1 MiB of strings that holds z = %v, want permit", got)
 	}
-	if got := decision(resolved(t, "VALUE", textList("z", 1<<20+1))); got != failed {
+	if got := decision(asPIPList(resolved(t, "VALUE", textList("z", 1<<20+1)))); got != failed {
 		t.Errorf("decision with an answer of 1 MiB and 1 byte of strings = %v, want %v as with a failed PIP",
 			got, failed)
 	}

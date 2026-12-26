@@ -159,8 +159,7 @@ var specStringLists = []string{`["abc"]`, `["ABC"]`, `["abc", "x"]`, `["5"]`, `[
 
 // specGeneral are the bodies of a GENERAL or FILTERED PIP by the state and
 // the class they give, each with the value it gives. A body that repeats one
-// value gives that value, and one that repeats a list gives the list as an
-// answer of several values.
+// value, a list included, gives that value.
 var specGeneral = map[string][][2]string{
 	"VALUE string": {{`["abc"]`, `"abc"`}, {`["ABC"]`, `"ABC"`}, {`["5"]`, `"5"`}, {`["5.0"]`, `"5.0"`}, {`["x"]`, `"x"`},
 		{`["true"]`, `"true"`}, {`["/a/b"]`, `"/a/b"`}, {`["[abc]"]`, `"[abc]"`}, {`["[abc, x]"]`, `"[abc, x]"`},
@@ -169,16 +168,19 @@ var specGeneral = map[string][][2]string{
 	"VALUE pip_list": {{`["abc", "x"]`, ``}, {`["ABC", "5"]`, ``}, {`[5, 10]`, ``}, {`[true, "x"]`, ``}, {`["true", "x"]`, ``},
 		{`[null, "abc"]`, ``}, {`["abc", null]`, ``}, {`[5, null]`, ``}, {`["[abc]", "x"]`, ``}, {`["{k=v}", "x"]`, ``},
 		{`["[null]", "x"]`, ``}, {`["[[\"abc\"]]", "x"]`, ``}, {`[["abc"], "x"]`, ``}, {`[{"k": "v"}, "x"]`, ``},
-		{`[["abc"], ["abc"]]`, `["abc"]`}, {`[[5], [5]]`, `[5]`}, {`[[true], [true]]`, `[true]`}, {`[[null], [null]]`, `[null]`},
-		{`[["{k=v}"], ["{k=v}"]]`, `["{k=v}"]`}, {`[["[abc]"], ["[abc]"]]`, `["[abc]"]`},
+	},
+	"VALUE list": {{`[["abc"], ["abc"]]`, `["abc"]`}, {`[["abc", "x"], ["abc", "x"]]`, `["abc", "x"]`}, {`[[5], [5]]`, `[5]`},
+		{`[[true], [true]]`, `[true]`}, {`[["{k=v}"], ["{k=v}"]]`, `["{k=v}"]`}, {`[["[abc]"], ["[abc]"]]`, `["[abc]"]`},
 		{`[["[null]"], ["[null]"]]`, `["[null]"]`}, {`[["true"], ["true"]]`, `["true"]`}, {`[["[[\"abc\"]]"], ["[[\"abc\"]]"]]`, `["[[\"abc\"]]"]`},
-		{`[[["abc"]], [["abc"]]]`, `[["abc"]]`}, {`[[{"k": "v"}], [{"k": "v"}]]`, `[{"k": "v"}]`}, {`[[], []]`, `[]`}},
-	"VALUE object": {{`[{"k": "v"}, {"k": "v"}]`, `{"k": "v"}`}, {`[{}, {}]`, `{}`}},
-	"VALUE null":   {{`[null, null]`, `null`}},
-	"PIP_EMPTY":    {{`[]`, ``}},
-	"PIP_NULL":     {{`null`, ``}},
-	"ERROR":        {{``, ``}},
-	"SINGLE_ODD":   {{`[null]`, `[null]`}, {`[true]`, `[true]`}, {`[{"k": "v"}]`, `[{"k": "v"}]`}, {`[5]`, `[5]`}},
+		{`[[], []]`, `[]`}},
+	"VALUE list_with_null": {{`[[null], [null]]`, `[null]`}},
+	"VALUE nested_list":    {{`[[["abc"]], [["abc"]]]`, `[["abc"]]`}, {`[[{"k": "v"}], [{"k": "v"}]]`, `[{"k": "v"}]`}},
+	"VALUE object":         {{`[{"k": "v"}, {"k": "v"}]`, `{"k": "v"}`}, {`[{}, {}]`, `{}`}},
+	"VALUE null":           {{`[null, null]`, `null`}},
+	"PIP_EMPTY":            {{`[]`, ``}},
+	"PIP_NULL":             {{`null`, ``}},
+	"ERROR":                {{``, ``}},
+	"SINGLE_ODD":           {{`[null]`, `[null]`}, {`[true]`, `[true]`}, {`[{"k": "v"}]`, `[{"k": "v"}]`}, {`[5]`, `[5]`}},
 }
 
 // specLiterals are the texts of the literal kinds and the value of each.

@@ -41,11 +41,10 @@ type Resolved struct {
 	indexRefused bool
 	State        spectables.State
 	Value        jsonvalue.Value
-	// PIPList marks a list that a HEADER, GENERAL, or FILTERED PIP builds
-	// from an answer of several values; it has class pip_list whatever its
-	// elements are. A HEADER list holds two or more strings. A GENERAL or
-	// FILTERED list holds two or more values of any type, or, where the
-	// answer repeats one list, that list's elements, however many.
+	// PIPList marks the list of a PIP with several values: two or more
+	// elements that differ, strings alone for a HEADER PIP. It has class
+	// pip_list whatever its elements are. A list that is one value of a PIP,
+	// such as the answer [["a", "b"], ["a", "b"]], has no mark.
 	PIPList bool
 	// refusedBy is the limit that stopped the read of a value in state ERROR,
 	// and the zero value for a value the agent does not have. A call whose

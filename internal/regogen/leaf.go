@@ -509,13 +509,21 @@ func (g *gen) rails(op spectables.Operator, L, R *side, cells [][]spectables.Cel
 	unknownAll := func(i int) bool {
 		return !slices.ContainsFunc(cells[i], func(c spectables.Cell) bool { return c.Outcome != spectables.OutcomeU })
 	}
+	// an operator of the CONTAINS family reads the elements of its left list, so
+	// a value of the left source, such as a list with a null element, ends it at
+	// some values of the right side and not at others
+	endsL := false
+	switch op {
+	case spectables.OpContains, spectables.OpNotContains, spectables.OpContainsAny, spectables.OpNotContainsAny:
+		endsL = !L.row
+	}
 	for i := range lps {
 		if failedL[i] && unknownAll(i) {
 			cause = union(cause, dnf{L.at(lps[i])})
 			continue
 		}
 		for j := range rps {
-			if (failedL[i] || failedR[j]) && cells[i][j].Outcome == spectables.OutcomeU {
+			if (failedL[i] || failedR[j] || endsL) && cells[i][j].Outcome == spectables.OutcomeU {
 				cause = union(cause, dnf{conj(L.at(lps[i]), rightAt(R, rps[j]))})
 			}
 		}

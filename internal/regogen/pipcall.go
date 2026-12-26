@@ -1092,7 +1092,7 @@ func selectPIPValue(bctx rego.BuiltinContext, resp *ast.Term, path *jsonpath.Pat
 // readPIPValue reads v, the value that the answer of a PIP gives, and keeps at
 // most stop distinct elements of a list. One past the limit is enough for
 // sourceRecord to refuse the value. A filter passes zero to read all distinct
-// elements, those of a list that the answer repeats included.
+// elements. An answer that repeats one value, a list included, gives that value.
 func readPIPValue(v jsonvalue.Value, stop int) Resolved {
 	switch x := v.(type) {
 	case []jsonvalue.Value:
@@ -1109,14 +1109,6 @@ func readPIPValue(v jsonvalue.Value, stop int) Resolved {
 		case 0:
 			return Resolved{State: spectables.StatePIPEmpty}
 		case 1:
-			if inner, ok := l[0].([]jsonvalue.Value); ok {
-				// an answer that repeats one list, such as [["a"], ["a"]], is
-				// the PIP list of that list's elements, however many
-				if stop == 0 {
-					inner = dedupe(inner)
-				}
-				return Resolved{State: spectables.StateValue, Value: inner, PIPList: true}
-			}
 			return Resolved{State: spectables.StateValue, Value: l[0]}
 		}
 		return Resolved{State: spectables.StateValue, Value: l, PIPList: true}

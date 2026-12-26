@@ -174,11 +174,10 @@ const (
 	ClassScalar Class = "scalar"
 	// ClassList is a list of scalars.
 	ClassList Class = "list"
-	// ClassPIPList is a list that a HEADER, GENERAL, or FILTERED PIP builds
-	// from an answer of several values: two or more strings of a HEADER PIP;
-	// for a GENERAL or FILTERED PIP two or more values of any type, or the
-	// elements of the one list an answer repeats, however many. An operator
-	// that reads one value treats it apart from [ClassList].
+	// ClassPIPList is the list of a PIP with several values: two or more
+	// elements that differ, strings alone for a HEADER PIP and of any type for
+	// the others. An operator that reads one value treats it apart from
+	// [ClassList].
 	ClassPIPList Class = "pip_list"
 	// ClassNullElement is a list with a null element.
 	ClassNullElement Class = "list_with_null"

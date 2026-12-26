@@ -480,6 +480,11 @@ func (s *substituter) callGeneral(decl *policyir.PIP, expr string) (sourceValue,
 	case *jsonvalue.Object:
 		return sourceValue{kind: valEmpty}, nil
 	case []jsonvalue.Value:
+		if !r.PIPList {
+			// readPIPValue dropped the repeats among the values of the answer,
+			// not those inside a list that is one value
+			x = dedupe(x)
+		}
 		return sourceValue{kind: kind, list: &itemList{vals: x, unsorted: true}}, nil
 	}
 	return sourceValue{kind: kind, list: &itemList{vals: []jsonvalue.Value{r.Value}}}, nil

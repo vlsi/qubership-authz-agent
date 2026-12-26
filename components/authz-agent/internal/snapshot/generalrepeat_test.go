@@ -19,13 +19,11 @@ import (
 	"testing"
 )
 
-// A GENERAL answer whose values repeat one list, such as [["x"], ["x"]], is
-// the GENERAL list of that list's values, as any answer of several values
-// is: == with the PIP on the left ends the rule rather than compare the
-// list's text, while IN reads its elements, and == and CONTAINS with the PIP
-// on the right compare a list of one value and end the rule for a longer
-// one. The outcomes are the specification's (engine.general_body_state).
-func TestAGeneralAnswerThatRepeatsOneListIsAGeneralList(t *testing.T) {
+// A GENERAL answer whose values repeat one list, such as [["x"], ["x"]], has
+// one value, and that value is the list: == with the PIP on the left compares it
+// as it compares a list attribute, and IN reads its elements. ["y", "z"] has two values, so
+// CONTAINS and NOT CONTAINS with it on the right are false (ADR-0083 R16).
+func TestAGeneralAnswerThatRepeatsOneListIsThatList(t *testing.T) {
 	denied := Result{Reason: ReasonDenied}
 	for _, tc := range []struct {
 		condition, body string
@@ -34,15 +32,15 @@ func TestAGeneralAnswerThatRepeatsOneListIsAGeneralList(t *testing.T) {
 		// out the DENY rule whose condition reads resource.a.
 		wantFilter string
 	}{
-		{"subject.g == '[x]'", `[["x"], ["x"]]`, Result{Allowed: true}, allow},
-		{"subject.g == '[x, y]'", `[["x", "y"], ["x", "y"]]`, Result{Allowed: true}, allow},
+		{"subject.g == '[x]'", `[["x"], ["x"]]`, denied, deny},
+		{"subject.g == '[x, y]'", `[["x", "y"], ["x", "y"]]`, denied, deny},
 		{"'x' IN subject.g", `[["x"], ["x"]]`, denied, deny},
 		{"'[x]' == subject.g", `[["x"], ["x"]]`, denied, deny},
 		{"'x' IN subject.g", `[[], []]`, Result{Allowed: true}, allow},
 		{"resource.a CONTAINS subject.g", `[["y"], ["y"]]`, denied, deny},
 		{"resource.a CONTAINS subject.g", `[["z"], ["z"]]`, Result{Allowed: true}, deny},
 		{"resource.a NOT CONTAINS subject.g", `[["z"], ["z"]]`, denied, deny},
-		{"resource.a NOT CONTAINS subject.g", `["y", "z"]`, Result{Allowed: true}, deny},
+		{"resource.a NOT CONTAINS subject.g", `["y", "z"]`, Result{Allowed: true}, allow},
 	} {
 		t.Run(tc.condition+" over "+tc.body, func(t *testing.T) {
 			srv, _ := pipServer(t, http.StatusOK, tc.body)
