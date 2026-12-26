@@ -143,10 +143,12 @@ a tenant whose policy sets nest deeper than 8 levels.
   `status` is INACTIVE, DRAFT, or ARCHIVED is dropped before any check. Every other set counts, whatever its target, its
   `status`, or its `iterate`. Legacy evaluates a set at any depth. The list of R5 names this bound with the forms the
   agent cannot evaluate.
-- **R15** (`translate`, `snapshot`). A node isolated for a reason other than blank text in its own target, under
-  ADR-0100 R10, ADR-0100 R13, or ADR-0090 rule 2, keeps its target, except that a target holding a form the agent does
-  not translate, one that the agent refuses or lists as unsupported, becomes `true` and matches every request that
-  reaches the node. Such a target does not reject the candidate snapshot under R1.
+- **R15** (`translate`, `snapshot`). A policy set that legacy never evaluates, and a node isolated under ADR-0100 R10,
+  ADR-0100 R13, or ADR-0090 rule 2 for a reason other than blank text in its own target, keep their target, except that
+  a target that does not parse, or that holds a form the agent refuses or lists as unsupported, becomes `true` and
+  matches every request that reaches the node. Such a target does not reject the candidate snapshot under R1. Where
+  legacy answers 400 to every check of the tenant because it cannot parse the target, the agent lets the other nodes
+  decide, and this departure allows more under ADR-0097 R5, as R12 item 2 does.
 
 ### Justification
 
@@ -195,10 +197,11 @@ DRAFT, ARCHIVED, or INACTIVE (`r29structure-status-draft-nested-*`, `r29structur
 `i25-top-level-inactive-set-around-an-active-one`). The owner decided on 2026-12-05 that a top-level set of status
 INACTIVE, DRAFT, or ARCHIVED never reaches policy evaluation, so no check reads it, this bound included (R14).
 
-The decision of an isolated node is unknown whatever its target is, so a wider target can make the node deny more and
-never makes it allow. The owner decided on 2026-12-02 that a target the agent does not translate becomes `true` rather
-than stopping the tenant, and that every other target stays, so that the node does not answer for requests that its
-target excludes (R15).
+The decision of an isolated node, or of a set that legacy never evaluates, is unknown whatever its target is, so a wider
+target can make the node deny more and never makes it allow. The owner decided on 2026-12-02 that a target the agent
+does not translate becomes `true` rather than stopping the tenant, and that every other target stays, so that the node
+does not answer for requests that its target excludes. The same holds for a set that legacy never evaluates, because an
+unusable target of a set that decides nothing is no more reason to stop the tenant than the set itself (R15).
 
 A release may evaluate part of the language, provided the part it does not evaluate is published, so that a project can
 check its policies before migration (R5).
