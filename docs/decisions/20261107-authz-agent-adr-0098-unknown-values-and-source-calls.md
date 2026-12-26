@@ -58,6 +58,15 @@ the same subject that asks for the operation directly, without a `userId`, is al
 `authorization-check`). Both goldens send the token with the claim in `Incoming-Token`, beside an M2M token in
 `Authorization`.
 
+Legacy takes the roles of a subject from the claim `realm_access.roles`. Where the token has no such claim, it reads
+them as `null`, not as an empty list (`r36gaps-ra-no-roles`). `subject.roles IS EMPTY OR resource.a == 'y'` then denies
+a resource with `a` equal to `y` (`r29gaps-user-without-roles`). A DENY rule with the condition `subject.roles IS EMPTY`
+denies too, so legacy fails the whole decision (`ic72-sub-array`, whose token has a `sub` that is a list, and legacy
+reads no roles from it). `subject.roles CONTAINS 'X'` is false there and the rest of the condition is evaluated
+(`ic72-sub-array`). By the source code of legacy, `IS NOT EMPTY` fails the whole decision there as `IS EMPTY` does,
+`NOT CONTAINS`, `NOT CONTAINS ANY`, and `IS NOT SUBSET` are true there, and the claim `[]` is an ordinary empty list,
+over which `IS EMPTY` and `NOT CONTAINS 'X'` are true. No golden records these answers.
+
 ## Decision
 
 We will evaluate a value the agent could not read as unknown in three-valued logic, allow only what does not depend on
@@ -80,14 +89,16 @@ it, answer 200, and read each value from its source at most once per request and
   7. the decision of a policy set that ADR-0090 rule 2 isolates, or of a policy or a policy set that ADR-0100 R10 or
      ADR-0100 R13 isolates;
   8. the result of a comparison on which legacy fails with an exception that drops its decision for the resource, over a
-     value that the source returned normally or an attribute of the resource, such as `IS EMPTY` or `IS NOT EMPTY` over
-     a PIP body `null`, or an operator that legacy cannot apply to an attribute of the resource that is `null`, and the
-     result that ADR-0083 R11 or ADR-0098 R21 makes a failed value. A number or a boolean that a PIP returned does not
-     by itself make the result such a value, because ADR-0083 R12 compares it as an attribute of the resource. The
-     result of a comparison that ADR-0083 R14 decides, because it reads an absent attribute, that ADR-0083 R15 decides,
-     because it is `MATCH` or `NOT MATCH` over an operand that is not a string, that ADR-0098 R18 decides, because it
-     reads the entitlements of a subject of the type `SERVICE` or `ANONYMOUS`, or that ADR-0098 R27 decides, because it
-     reads a PIP that the agent does not call for an anonymous subject, is not such a value;
+     value that the source returned normally, an attribute of the resource, or the roles of a token, such as `IS EMPTY`
+     or `IS NOT EMPTY` over a PIP body `null` or over the `subject.roles` of a subject without roles, or an operator
+     that legacy cannot apply to an attribute of the resource that is `null`, and the result that ADR-0083 R11 or
+     ADR-0098 R21 makes a failed value. A number or a boolean that a PIP returned does not by itself make the result
+     such a value, because ADR-0083 R12 compares it as an attribute of the resource. The result of a comparison that
+     ADR-0083 R14 decides, because it reads an absent attribute, that ADR-0083 R15 decides, because it is `MATCH` or
+     `NOT MATCH` over an operand that is not a string, that ADR-0083 R16 decides, because it reads one value from a PIP
+     with several values, that ADR-0083 R17 makes false, because it reads the literal `null`, that ADR-0098 R18 decides,
+     because it reads the entitlements of a subject of the type `SERVICE` or `ANONYMOUS`, or that ADR-0098 R27 decides,
+     because it reads a PIP that the agent does not call for an anonymous subject, is not such a value;
   9. a value over a limit of R20, or a list that ADR-0083 R13 refuses, which a source other than the permission scope
      service returned, the tenant's MAPPING tables grant as the subject's permissions, or the `defaultValue` of a HEADER
      or TOKEN PIP gives;
@@ -96,6 +107,8 @@ it, answer 200, and read each value from its source at most once per request and
 - **Failed value**: an unknown value of item 1, 2, 6, 8, 9, or 10 in the definition of **Unknown value**. Items 4, 5,
   and 7 are unknown values that are not failed values: R2 alone decides a resource that depends on them.
 - **Subject of the type `SERVICE`**: a subject that R30 gives this type.
+- **Subject without roles**: a subject whose token has no claim `realm_access.roles`, or has `null` in it. A subject
+  whose claim is `[]` is not one: its roles are an empty list.
 - **Key**: a source together with the request it sends: the URL, the method, the headers, and the body.
 - **Requester**: for a request with a `userId`, the subject that the same request has without it. The requester's token
   is the token that gives this subject, whether it came in `Authorization` or in `Incoming-Token`.
@@ -106,23 +119,23 @@ it, answer 200, and read each value from its source at most once per request and
 
 - **R1** (`translate`). A condition is evaluated in Kleene's three-valued logic. A comparison with an unknown value is
   unknown, `AND` is false when any operand is false, and `OR` is true when any operand is true. A comparison that
-  ADR-0083 R14, ADR-0083 R15, ADR-0098 R18, ADR-0098 R27, or, in a target, ADR-0098 R21 makes false is false, also where
-  an operand or its result would otherwise be an unknown value.
+  ADR-0083 R14, ADR-0083 R15, ADR-0083 R16, ADR-0083 R17, ADR-0098 R18, ADR-0098 R27, or, in a target, ADR-0098 R21
+  makes false is false, also where an operand or its result would otherwise be an unknown value.
 - **R2** (`translate`). A resource is allowed only if it is allowed for every value that each unknown value could take.
   Otherwise it is denied. R3, R11, and R23 deny some resources that this rule alone would allow.
 - **R21** (`translate`). A comparison that reads `subject.permissionScope.<key>` at a node that no set with `iterate`
   over the permission scope encloses has no scope to read. A set with `iterate` does not enclose its own target. In the
   condition of a rule, the result of such a comparison is a failed value (item 8 of the unknown values) unless
-  ADR-0083 R14, ADR-0098 R18, or ADR-0098 R27 makes the comparison false, so R11 denies where the condition stays
-  unknown, whatever the effect of the rule. Legacy denies too (`r13-scope-outside-iterate-in-a-deny-rule`,
-  `r13-scope-condition-outside-iterate-beside-a-predicate`). In a target, such a comparison is false, and every other
-  comparison of the target keeps its value: with a failed `subject.g`,
+  ADR-0083 R14, ADR-0083 R16, ADR-0098 R18, or ADR-0098 R27 makes the comparison false, so R11 denies where the
+  condition stays unknown, whatever the effect of the rule. Legacy denies too
+  (`r13-scope-outside-iterate-in-a-deny-rule`, `r13-scope-condition-outside-iterate-beside-a-predicate`). In a target,
+  such a comparison is false, and every other comparison of the target keeps its value: with a failed `subject.g`,
   `subject.permissionScope.region IS EMPTY OR subject.g == 'x'` is unknown, and in `check/filter`
   `subject.permissionScope.region IS EMPTY OR resource.a == 'y'` is unknown through `resource.a`.
 - **R3** (`handler`). A source failure, an `iterate` over the permission scope for which the policy data declares no
   PIP, and a policy or a policy set of item 5 or 7 of the unknown values that a request reaches, never make a check
   route answer 500. The answer is 200, and each resource gets its decision under R2. A request with `obligations=true`
-  whose subject has a token with no roles at all gets 200 too. Where obligations are on in the agent, as
+  for a subject without roles gets 200 too. Where obligations are on in the agent, as
   `access-control.obligations.enabled` set to `true` turns them on in legacy, the agent denies every resource of the
   request, whatever the policies give. Where they are off, as they are in an agent that does not support them,
   `obligations=true` changes nothing, and each resource gets the decision that it gets without the parameter. Legacy
@@ -185,8 +198,8 @@ it, answer 200, and read each value from its source at most once per request and
      `subject.x == 'finance'` over a TOKEN PIP lets the requester pass in this way (`r63ob-check-token`,
      `ob75-check-token`, requests `read-as-a-user`), and so can a DENY rule that would apply without the claim, such as
      `subject.x IS NULL`, which no golden records;
-  9. in an agent with obligations off, a request with `obligations=true` for a subject whose token has no roles gets the
-     decision of the policies, where legacy with obligations on answers 500 (R3).
+  9. in an agent with obligations off, a request with `obligations=true` for a subject without roles gets the decision of
+     the policies, where legacy with obligations on answers 500 (R3).
 
 #### Telemetry
 
@@ -533,9 +546,9 @@ request, and no source offers a way to invalidate it (R10).
 - **A9. Leave the requester's token unread also in the check that the requester may act for another user, as legacy
   does.** Rejected by R29: an ALLOW rule with `==` that grants that right to requesters whose token holds a given claim
   value would never apply, and nothing tells the policy author why.
-- **A10. Answer 500 to a request with `obligations=true` whose subject has a token without roles, as legacy does with
-  obligations on.** Rejected by R3: nothing failed there, and one such answer would tell the caller about a fault that
-  does not exist.
+- **A10. Answer 500 to a request with `obligations=true` for a subject without roles, as legacy does with obligations
+  on.** Rejected by R3: nothing failed there, and one such answer would tell the caller about a fault that does not
+  exist.
 
 ## Consequences
 
@@ -579,9 +592,9 @@ Negative:
   not in legacy (R12). Where a condition over the claim uses `!=` or `IS NULL`, or its rule is a DENY rule, the agent
   can also deny the requester where legacy lets the requester act for the user, if legacy reads the PIP in the check as
   it does in the decision for the user. No golden records it (R29).
-- Where obligations are on, a subject whose token has no roles is denied in a request with `obligations=true` also where
-  a policy without a condition on roles allows it, while the same request without `obligations=true` is decided by the
-  policies (`r36gaps-ra-no-roles`). A Kubernetes token carries no roles, so its subject is denied in every such request
-  (R3).
+- Where obligations are on, a subject without roles is denied in a request with `obligations=true` also where a policy
+  without a condition on roles allows it, while the same request without `obligations=true` is decided by the policies
+  (`r36gaps-ra-no-roles`). A Kubernetes token has no claim `realm_access.roles`, so its subject is denied in every such
+  request (R3).
 - A resource that one rule allows is denied when the condition of another applicable rule depends on a failed source
   (R11), as in legacy under `PERMIT_UNLESS_DENY` and `DENY_OVERRIDES`.
