@@ -348,7 +348,11 @@ func railAnswerOf(t *testing.T, sets []string, src railSource, pips, h string, o
 		scope = &Scope{Failed: true}
 	}
 	req := Request{Body: body, Values: values, Scope: scope}
-	return evalModule(t, m, req), evalRule(t, m, req, "decision"), nil
+	in, err := Project(m, req)
+	if err != nil {
+		t.Fatalf("Project: %v", err)
+	}
+	return evalInput(t, m, in, "allow") == true, evalInput(t, m, in, "decision"), nil
 }
 
 // railModule generates the module of tenant t1 of the sets given over the PIP
@@ -650,6 +654,7 @@ func TestANodeThatCanDenyUnderATargetOverAFailedSourceGivesTheDecisionUnknown(t 
 // is read by an ALLOW rule, which permits where it is true, and by a DENY
 // rule of a PERMIT_UNLESS_DENY policy, which permits where it is false.
 func TestSubjectAllowedAndDeniedOverADecisionAFailedTargetDecidesAreUnknownOnlyWhereItDeniesOrPermits(t *testing.T) {
+	t.Parallel()
 	const failedWrite = "resourceType == 'doc' AND operation == 'write' AND subject.g == 'x'"
 	const knownWrite = "resourceType == 'doc' AND operation == 'write'"
 	denyUnderTarget := strings.Replace(railDenyPolicy, `"target": "true"`, `"target": "subject.g == 'x'"`, 1)
@@ -1330,6 +1335,7 @@ func TestATargetWithADisjunctOverAFailedPIPAndOneOverAnUnknownDecisionIsUnknown(
 // itself is unknown too where the target reads the failed PIP in two passes
 // and one case of them permits.
 func TestATargetOverAFailedPIPInTwoPassesMakesTheDecisionUnknown(t *testing.T) {
+	t.Parallel()
 	policy := `{"policyId": "p", "target": "true", "combiningAlgorithm": "DENY_OVERRIDES", "tenantId": "t1",
 		"rules": [{"ruleId": "d", "effect": "DENY", "condition": "subject.permissionScope.domain == 'a'", "tenantId": "t1"},
 		{"ruleId": "a", "effect": "ALLOW", "condition": "subject.permissionScope.domain == 'b'", "tenantId": "t1"}]}`
@@ -1471,6 +1477,7 @@ func TestATargetOverAFailedPIPInTwoPassesMakesTheDecisionUnknown(t *testing.T) {
 // applies, or an iterate of ALLOW rules, can deny, and with one under a
 // target over the PIP the decision is unknown.
 func TestATargetOfANodeThatCannotDenyCountsOnlyBesideAFailedDenial(t *testing.T) {
+	t.Parallel()
 	const knownWrite = "resourceType == 'doc' AND operation == 'write'"
 	const either = "subject.permissionScope.domain == 'a' AND subject.g == 'x' OR " +
 		"subject.permissionScope.domain == 'b' AND subject.g == 'y'"
@@ -1856,6 +1863,7 @@ func TestABulkItemOverATargetUnknownInPassesAnswersAsItsRequestAlone(t *testing.
 // R10 and the read is known; so it is where the decision is that of an
 // iterate whose pass reads the failed PIP in a target, which R10 decides.
 func TestARuleConditionOverAnUnknownDecisionUnderAFailedTargetMayPermit(t *testing.T) {
+	t.Parallel()
 	other := railSet("o", "resourceType == 'doc' AND operation == 'other'", "DENY_UNLESS_PERMIT",
 		`{"foreach": "subject.roles", "combiningAlgorithm": "DENY_UNLESS_PERMIT"}`, []string{railAllowPolicy})
 	knownOther := railSet("o", "resourceType == 'doc' AND operation == 'other'", "DENY_UNLESS_PERMIT", "",
@@ -2053,6 +2061,7 @@ func TestARuleConditionOverAnUnknownDecisionUnderAFailedTargetMayPermit(t *testi
 // and without subject groups, and with the rails of the leaves or the
 // negation of a rule.
 func TestADisjunctOverAFailedPIPDecidesOnlyWhereTheOtherDisjunctsLeaveItTo(t *testing.T) {
+	t.Parallel()
 	const knownWrite = "resourceType == 'doc' AND operation == 'write'"
 	unevaluated := railSet("it", "true", "DENY_UNLESS_PERMIT",
 		`{"foreach": "subject.roles", "combiningAlgorithm": "DENY_UNLESS_PERMIT"}`, []string{railAllowPolicy})

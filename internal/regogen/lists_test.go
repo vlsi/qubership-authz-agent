@@ -214,6 +214,7 @@ func TestListsCompareAsTheirElementsDoInPairs(t *testing.T) {
 }
 
 func TestAConditionOverTwoListsAnswersAsTheirElementsDoInPairs(t *testing.T) {
+	t.Parallel()
 	pips := `{"name": "subject.t", "pipType": "TOKEN", "claim": "t"}`
 	for _, c := range []struct{ condition, left, kind string }{
 		{"subject.t IS SUBSET resource.a", `["subj","t"]`, compareSubset},

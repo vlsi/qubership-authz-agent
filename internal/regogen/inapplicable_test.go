@@ -166,11 +166,110 @@ func inappInput(in *Input) map[string]string {
 	return out
 }
 
-// inappModule holds the modules of one policy set, ready to answer.
+// inappModule holds the modules of one policy set, generating the filter
+// module and preparing queries on first use.
 type inappModule struct {
-	check, filter        *Module
-	allow, maybe, status rego.PreparedEvalQuery
-	shared               *rego.PreparedEvalQuery
+	check   *Module
+	noIndex bool
+	lazy    *inappLazy
+}
+
+type inappLazy struct {
+	tree      *policyir.Tree
+	sets      []string
+	opt       Options
+	check     *Module
+	filterO   sync.Once
+	filter    *Module
+	filterErr error
+	allowO    sync.Once
+	allow     rego.PreparedEvalQuery
+	allowErr  error
+	maybeO    sync.Once
+	maybe     rego.PreparedEvalQuery
+	maybeErr  error
+	statusO   sync.Once
+	status    rego.PreparedEvalQuery
+	statusErr error
+	sharedO   sync.Once
+	shared    *rego.PreparedEvalQuery
+}
+
+func inappPrepare(query, text string) (rego.PreparedEvalQuery, error) {
+	return rego.New(append([]func(*rego.Rego){rego.Query(query), rego.Module("gen.rego", text)},
+		Builtins()...)...).PrepareForEval(context.Background())
+}
+
+func (m *inappModule) filterModule(t *testing.T) *Module {
+	t.Helper()
+	m.lazy.filterO.Do(func() {
+		m.lazy.filter, m.lazy.filterErr = GenerateFilter(m.lazy.tree, table(t), m.lazy.opt)
+	})
+	if m.lazy.filterErr != nil {
+		t.Fatalf("Generate: %v\n%s", m.lazy.filterErr, strings.Join(m.lazy.sets, "\n"))
+	}
+	if m.noIndex {
+		f := *m.lazy.filter
+		f.index = nil
+		return &f
+	}
+	return m.lazy.filter
+}
+
+func (m *inappModule) allowQuery(t *testing.T) rego.PreparedEvalQuery {
+	t.Helper()
+	m.lazy.allowO.Do(func() {
+		m.lazy.allow, m.lazy.allowErr = inappPrepare("data."+m.lazy.opt.Package+".allow", m.lazy.check.Text)
+	})
+	if m.lazy.allowErr != nil {
+		t.Fatalf("PrepareForEval(data.%s.allow): %v", m.lazy.opt.Package, m.lazy.allowErr)
+	}
+	return m.lazy.allow
+}
+
+func (m *inappModule) maybeQuery(t *testing.T) rego.PreparedEvalQuery {
+	t.Helper()
+	m.lazy.maybeO.Do(func() {
+		m.lazy.maybe, m.lazy.maybeErr = inappPrepare("data."+m.lazy.opt.Package+"_decision.maybe", m.lazy.check.DecisionText)
+	})
+	if m.lazy.maybeErr != nil {
+		t.Fatalf("PrepareForEval(data.%s_decision.maybe): %v", m.lazy.opt.Package, m.lazy.maybeErr)
+	}
+	return m.lazy.maybe
+}
+
+func (m *inappModule) statusQuery(t *testing.T) rego.PreparedEvalQuery {
+	t.Helper()
+	f := m.filterModule(t)
+	m.lazy.statusO.Do(func() {
+		m.lazy.status, m.lazy.statusErr = inappPrepare(FilterQuery(m.lazy.opt.Package), f.Text)
+	})
+	if m.lazy.statusErr != nil {
+		t.Fatalf("PrepareForEval(%s): %v", FilterQuery(m.lazy.opt.Package), m.lazy.statusErr)
+	}
+	return m.lazy.status
+}
+
+func (m *inappModule) sharedQuery(t *testing.T) *rego.PreparedEvalQuery {
+	t.Helper()
+	m.lazy.sharedO.Do(func() {
+		m.lazy.shared = prepareSharedPasses(t, m.lazy.check)
+	})
+	return m.lazy.shared
+}
+
+func (m *inappModule) setAllow(q rego.PreparedEvalQuery) {
+	m.lazy.allowO.Do(func() { m.lazy.allow = q })
+}
+
+func (m *inappModule) setStatus(q rego.PreparedEvalQuery) {
+	m.lazy.statusO.Do(func() { m.lazy.status = q })
+}
+
+func (m *inappModule) withoutIndex() *inappModule {
+	check := *m.check
+	check.index = nil
+	return &inappModule{check: &check, noIndex: true, lazy: m.lazy}
 }
 
 func inappLoad(t *testing.T, sets []string) *inappModule {
@@ -188,27 +287,12 @@ func inappLoadWith(t *testing.T, pips string, sets []string) *inappModule {
 	if tree == nil {
 		t.Fatalf("no tree: %v\n%s", exp.Failed["t1"], strings.Join(sets, "\n"))
 	}
-	generated := func(m *Module, err error) *Module {
-		if err != nil {
-			t.Fatalf("Generate: %v\n%s", err, strings.Join(sets, "\n"))
-		}
-		return m
-	}
-	prepared := func(query, text string) rego.PreparedEvalQuery {
-		q, err := rego.New(append([]func(*rego.Rego){rego.Query(query), rego.Module("gen.rego", text)},
-			Builtins()...)...).PrepareForEval(context.Background())
-		if err != nil {
-			t.Fatalf("PrepareForEval(%s): %v", query, err)
-		}
-		return q
-	}
 	opt := agentOptions()
-	m := &inappModule{check: generated(Generate(tree, table(t), opt)), filter: generated(GenerateFilter(tree, table(t), opt))}
-	m.allow = prepared("data."+opt.Package+".allow", m.check.Text)
-	m.maybe = prepared("data."+opt.Package+"_decision.maybe", m.check.DecisionText)
-	m.status = prepared(FilterQuery(opt.Package), m.filter.Text)
-	m.shared = prepareSharedPasses(t, m.check)
-	return m
+	check, err := Generate(tree, table(t), opt)
+	if err != nil {
+		t.Fatalf("Generate: %v\n%s", err, strings.Join(sets, "\n"))
+	}
+	return &inappModule{check: check, lazy: &inappLazy{tree: tree, sets: sets, opt: opt, check: check}}
 }
 
 // inappRequest is a request for the items; a check asks for the first item
@@ -249,7 +333,7 @@ func (m *inappModule) answer(t *testing.T, mode string, r inappRequest) inappSee
 	case inappCheck:
 		items = items[:1]
 	case inappFilter:
-		mod, items = m.filter, []Body{{Operation: items[0].Operation, ResourceType: items[0].ResourceType}}
+		mod, items = m.filterModule(t), []Body{{Operation: items[0].Operation, ResourceType: items[0].ResourceType}}
 	}
 	entries := entriesOf(items...)
 	if mode == inappOperations {
@@ -288,7 +372,7 @@ func (m *inappModule) answer(t *testing.T, mode string, r inappRequest) inappSee
 	}
 	decide := func(in *Input) error {
 		seen.prepared = append(seen.prepared, inappInput(in))
-		allowed, err := eval(m.allow, in)
+		allowed, err := eval(m.allowQuery(t), in)
 		if err != nil {
 			return err
 		}
@@ -297,7 +381,7 @@ func (m *inappModule) answer(t *testing.T, mode string, r inappRequest) inappSee
 			seen.answers = append(seen.answers, "allow")
 			return nil
 		}
-		maybe, err := eval(m.maybe, in)
+		maybe, err := eval(m.maybeQuery(t), in)
 		if err != nil {
 			return err
 		}
@@ -320,7 +404,7 @@ func (m *inappModule) answer(t *testing.T, mode string, r inappRequest) inappSee
 			if err != nil {
 				return err
 			}
-			if err := b.SharePasses(m.shared); err != nil {
+			if err := b.SharePasses(m.sharedQuery(t)); err != nil {
 				return err
 			}
 			for _, p := range prepared {
@@ -338,7 +422,7 @@ func (m *inappModule) answer(t *testing.T, mode string, r inappRequest) inappSee
 				return err
 			}
 			seen.prepared = append(seen.prepared, inappInput(in))
-			v, err := eval(m.status, in)
+			v, err := eval(m.statusQuery(t), in)
 			if err != nil {
 				return err
 			}
@@ -434,7 +518,12 @@ func inappDiffer(want, got inappSeen) map[string]string {
 // with n added ones.
 func inappCompare(t *testing.T, sets func(n int) []string, r inappRequest) (base *inappModule, changes map[string]string) {
 	t.Helper()
-	base, one, five, nine := inappLoad(t, sets(0)), inappLoad(t, sets(1)), inappLoad(t, sets(5)), inappLoad(t, sets(9))
+	return inappCompareWithBase(t, inappLoad(t, sets(0)), sets, r)
+}
+
+func inappCompareWithBase(t *testing.T, base *inappModule, sets func(n int) []string, r inappRequest) (*inappModule, map[string]string) {
+	t.Helper()
+	one, five, nine := inappLoad(t, sets(1)), inappLoad(t, sets(5)), inappLoad(t, sets(9))
 	out := map[string]string{}
 	for _, mode := range inappModes {
 		for k, v := range inappChanges(base.answer(t, mode, r), one.answer(t, mode, r), five.answer(t, mode, r), nine.answer(t, mode, r)) {
@@ -767,6 +856,7 @@ func TestAPolicyTheTypeOrTheOperationExcludesLeavesARequestUnchanged(t *testing.
 		}
 	}
 	var mu sync.Mutex
+	var baseCache sync.Map
 	found := map[string]inappExample{}
 	t.Run("cases", func(t *testing.T) {
 		for w := range workers {
@@ -774,7 +864,18 @@ func TestAPolicyTheTypeOrTheOperationExcludesLeavesARequestUnchanged(t *testing.
 				t.Parallel()
 				for i := w; i < len(cases); i += workers {
 					c := cases[i]
-					base, changes := inappCompare(t, c.sets, c.request)
+					s0 := c.sets(0)
+					baseKey := strings.Join(s0, "\n")
+					var base *inappModule
+					if v, ok := baseCache.Load(baseKey); ok {
+						base = v.(*inappModule)
+					} else {
+						base = inappLoad(t, s0)
+						if actual, loaded := baseCache.LoadOrStore(baseKey, base); loaded {
+							base = actual.(*inappModule)
+						}
+					}
+					base, changes := inappCompareWithBase(t, base, c.sets, c.request)
 					// a field that the selection loses is lost with and without
 					// the added policies alike
 					inappSameAsWhole(t, base, c.request, strings.Join(c.sets(0), "\n"))

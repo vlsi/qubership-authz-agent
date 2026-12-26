@@ -70,6 +70,7 @@ var childPlaces = []struct {
 }
 
 func TestATargetOverChildrenThatCannotApplyLeavesARequestUnchanged(t *testing.T) {
+	t.Parallel()
 	r := inappRequest{claims: inappClaims, items: []Body{inappItem(t, "ask", `{"a": "x"}`), inappItem(t, "read", `{"a": "x"}`)}}
 	for _, place := range childPlaces {
 		base := inappLoad(t, slices.Concat(childBase(), place.base))
@@ -337,6 +338,7 @@ func TestCountingFailedTargetsForWriteKeepsTheFieldsOfRead(t *testing.T) {
 // A decision may read the same condition as the count of failed targets,
 // even on a request for which that count cannot matter.
 func TestRandomDecisionsAgreeWithEveryFieldOfTheModule(t *testing.T) {
+	t.Parallel()
 	seed := rand.Uint64()
 	for i := range 12 {
 		d := &childTree{Rand: rand.New(rand.NewPCG(seed, uint64(i)))}

@@ -23,6 +23,7 @@ import (
 )
 
 func TestTheClausesOfAPolicyDoNotGrowWithThePointsOfItsComparison(t *testing.T) {
+	t.Parallel()
 	regular := func(ruleTarget string) func(i int, condition string) string {
 		return func(i int, condition string) string {
 			return inappSet(fmt.Sprintf("s%03d", i), fmt.Sprintf("resourceType == 't%d'", i), inappDO,

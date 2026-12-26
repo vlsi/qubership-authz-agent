@@ -20,6 +20,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/open-policy-agent/opa/v1/ast"
@@ -259,7 +260,7 @@ func TestItemsShareASearchOfPassesThatReadsNothingInWhichTheyDiffer(t *testing.T
 			if err != nil {
 				t.Fatalf("NewBulk: %v", err)
 			}
-			if err := bulk.SharePasses(m.shared); err != nil {
+			if err := bulk.SharePasses(m.sharedQuery(t)); err != nil {
 				t.Fatalf("SharePasses: %v", err)
 			}
 			for _, resourceType := range []string{"doc", "cat"} {
@@ -277,85 +278,101 @@ func TestItemsShareASearchOfPassesThatReadsNothingInWhichTheyDiffer(t *testing.T
 }
 
 func TestASharedSearchOfPassesListsTheFieldsOfTheSourcesItsRulesRead(t *testing.T) {
-	const trees = 64
+	const trees, workers = 64, 8
 	seed := rand.Uint64()
 	t.Logf("seed %d", seed)
-	nested := 0
-	for i := range trees {
-		d := &itemTree{childTree: &childTree{Rand: rand.New(rand.NewPCG(seed, uint64(i)))}}
-		sets := d.sets()
-		m := inappLoad(t, sets).check
-		if m.shared == nil {
-			continue
+	var nested atomic.Int64
+	t.Run("trees", func(t *testing.T) {
+		for w := range workers {
+			t.Run(fmt.Sprint(w), func(t *testing.T) {
+				t.Parallel()
+				for i := w; i < trees; i += workers {
+					d := &itemTree{childTree: &childTree{Rand: rand.New(rand.NewPCG(seed, uint64(i)))}}
+					sets := d.sets()
+					m := inappLoad(t, sets).check
+					if m.shared == nil {
+						continue
+					}
+					rules, sources, fields := readsOfModule(t, m.shared.text)
+					for _, name := range m.shared.names {
+						want := map[string]bool{}
+						seen := map[string]bool{name: true}
+						for todo := []string{name}; len(todo) > 0; todo = todo[1:] {
+							for _, field := range fields[todo[0]] {
+								want[field] = true
+							}
+							if id := sources[todo[0]]; id != "" {
+								want[id] = true
+								if !slices.Contains(rules[name], todo[0]) {
+									nested.Add(1)
+								}
+							}
+							for _, next := range rules[todo[0]] {
+								if !seen[next] {
+									seen[next] = true
+									todo = append(todo, next)
+								}
+							}
+						}
+						var got []string
+						for _, r := range m.shared.reads[name] {
+							got = append(got, r.ID)
+							for _, f := range recordFields {
+								if f != fieldSubsetLeft && r.read&fieldBit(f) != 0 {
+									got = append(got, r.ID+"."+f)
+								}
+							}
+							if r.read&fieldsKnown == 0 || r.read&fieldBit(fieldSubsetLeft) == 0 {
+								t.Errorf("seed %d, tree %d: the list of %s has %s without the marks every source has", seed, i, name, r.ID)
+							}
+						}
+						slices.Sort(got)
+						if want := slices.Sorted(maps.Keys(want)); !slices.Equal(got, want) {
+							t.Errorf("seed %d, tree %d: the list of %s = %q, want %q\n%s", seed, i, name, got, want, strings.Join(sets, "\n"))
+						}
+					}
+				}
+			})
 		}
-		rules, sources, fields := readsOfModule(t, m.shared.text)
-		for _, name := range m.shared.names {
-			want := map[string]bool{}
-			seen := map[string]bool{name: true}
-			for todo := []string{name}; len(todo) > 0; todo = todo[1:] {
-				for _, field := range fields[todo[0]] {
-					want[field] = true
-				}
-				if id := sources[todo[0]]; id != "" {
-					want[id] = true
-					if !slices.Contains(rules[name], todo[0]) {
-						nested++
-					}
-				}
-				for _, next := range rules[todo[0]] {
-					if !seen[next] {
-						seen[next] = true
-						todo = append(todo, next)
-					}
-				}
-			}
-			var got []string
-			for _, r := range m.shared.reads[name] {
-				got = append(got, r.ID)
-				for _, f := range recordFields {
-					if f != fieldSubsetLeft && r.read&fieldBit(f) != 0 {
-						got = append(got, r.ID+"."+f)
-					}
-				}
-				if r.read&fieldsKnown == 0 || r.read&fieldBit(fieldSubsetLeft) == 0 {
-					t.Errorf("seed %d, tree %d: the list of %s has %s without the marks every source has", seed, i, name, r.ID)
-				}
-			}
-			slices.Sort(got)
-			if want := slices.Sorted(maps.Keys(want)); !slices.Equal(got, want) {
-				t.Errorf("seed %d, tree %d: the list of %s = %q, want %q\n%s", seed, i, name, got, want, strings.Join(sets, "\n"))
-			}
-		}
-	}
-	if nested == 0 {
+	})
+	if nested.Load() == 0 {
 		t.Errorf("no shared search of %d trees reads a source through another rule, want at least one", trees)
 	}
 }
 
 func TestASharedSearchOfPassesFailsOnASourceMissingFromItsList(t *testing.T) {
-	const trees = 64
+	const trees, workers = 64, 8
 	seed := rand.Uint64()
 	t.Logf("seed %d", seed)
-	failed := 0
-	for i := range trees {
-		d := &itemTree{childTree: &childTree{Rand: rand.New(rand.NewPCG(seed, uint64(i)))}}
-		sets := d.sets()
-		m := inappLoad(t, sets)
-		if m.check.shared == nil {
-			continue
-		}
-		rules, sources, _ := readsOfModule(t, m.check.shared.text)
-		for name, list := range m.check.shared.reads {
-			m.check.shared.reads[name] = slices.DeleteFunc(list, func(r Read) bool {
-				return !slices.ContainsFunc(rules[name], func(rule string) bool { return sources[rule] == r.ID })
+	var failed atomic.Int64
+	t.Run("trees", func(t *testing.T) {
+		for w := range workers {
+			t.Run(fmt.Sprint(w), func(t *testing.T) {
+				t.Parallel()
+				for i := w; i < trees; i += workers {
+					d := &itemTree{childTree: &childTree{Rand: rand.New(rand.NewPCG(seed, uint64(i)))}}
+					sets := d.sets()
+					m := inappLoad(t, sets)
+					if m.check.shared == nil {
+						continue
+					}
+					rules, sources, _ := readsOfModule(t, m.check.shared.text)
+					for name, list := range m.check.shared.reads {
+						m.check.shared.reads[name] = slices.DeleteFunc(list, func(r Read) bool {
+							return !slices.ContainsFunc(rules[name], func(rule string) bool { return sources[rule] == r.ID })
+						})
+					}
+					localFailed := 0
+					if diff := compareItems(t, m, &localFailed); diff != "" {
+						t.Errorf("seed %d, tree %d, the lists without what a rule reads through another: %s\n%s", seed, i, diff,
+							strings.Join(sets, "\n"))
+					}
+					failed.Add(int64(localFailed))
+				}
 			})
 		}
-		if diff := compareItems(t, m, &failed); diff != "" {
-			t.Errorf("seed %d, tree %d, the lists without what a rule reads through another: %s\n%s", seed, i, diff,
-				strings.Join(sets, "\n"))
-		}
-	}
-	if failed == 0 {
+	})
+	if failed.Load() == 0 {
 		t.Errorf("no bulk request over %d trees fails, want at least one", trees)
 	}
 }

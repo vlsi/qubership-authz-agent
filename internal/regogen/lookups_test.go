@@ -246,6 +246,7 @@ func tableLookups(t *testing.T) map[lookupPair]string {
 // both orders. A lookup no row renders fails here; one a row renders, written
 // without lookupText, does not.
 func TestEveryLookupOfAModuleIsInTheTable(t *testing.T) {
+	t.Parallel()
 	rows := tableLookups(t)
 	check := func(cond string, tree *policyir.Tree) {
 		m, err := Generate(tree, table(t), agentOptions())

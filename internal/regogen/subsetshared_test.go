@@ -30,9 +30,8 @@ import (
 // decision. The answers are lists of three consecutive elements of
 // comparedElements, which together hold every element, lists drawn at random,
 // and the states of a PIP that failed, answered null, or answered an empty list.
-// Each module decides every pair before the other one starts, so that evalRule
-// prepares each once.
 func TestAPIPPerItemIsComparedAsAPIPTheItemsShare(t *testing.T) {
+	t.Parallel()
 	const pips = `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g"},
 		{"name": "subject.h", "pipType": "GENERAL", "url": "http://h"},
 		{"name": "subject.r", "pipType": "GENERAL", "url": "http://r", "requestAttributes": {"id": "${resource.id}"}}`

@@ -28,6 +28,7 @@ import (
 // generate: a comparison may be refused for its form, but never for a
 // missing template.
 func TestEveryCellOfACollectionOrEqualityOperatorHasATemplate(t *testing.T) {
+	t.Parallel()
 	const pips = `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g"},
 		{"name": "subject.t", "pipType": "TOKEN", "claim": "t"},
 		{"name": "subject.h", "pipType": "HEADER", "header": "X-H"},

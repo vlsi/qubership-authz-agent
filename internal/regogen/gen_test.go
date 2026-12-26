@@ -134,12 +134,13 @@ func evalRule(t *testing.T, m *Module, req Request, rule string) any {
 	return evalInput(t, m, in, rule)
 }
 
-// lastQuery is the query evalInput prepared last, so that a test that
-// evaluates one module many times prepares it once.
+type queryCacheKey struct{ query, text string }
+
+// lastQuery caches recently prepared queries so tests that evaluate one
+// module many times, or run in parallel, do not recompile it on every call.
 var lastQuery struct {
 	sync.Mutex
-	query, text string
-	pq          rego.PreparedEvalQuery
+	m map[queryCacheKey]rego.PreparedEvalQuery
 }
 
 // evalInput is evalRule on the input in.
@@ -150,19 +151,24 @@ func evalInput(t *testing.T, m *Module, in *Input, rule string) any {
 		pkg, text = pkg+"_decision", m.DecisionText
 	}
 	query := "data." + pkg + "." + rule
+	key := queryCacheKey{query, text}
 	lastQuery.Lock()
-	pq := lastQuery.pq
-	if lastQuery.query != query || lastQuery.text != text {
+	pq, ok := lastQuery.m[key]
+	lastQuery.Unlock()
+	if !ok {
 		var err error
 		pq, err = rego.New(append([]func(*rego.Rego){rego.Query(query),
 			rego.Module("gen.rego", text)}, Builtins()...)...).PrepareForEval(context.Background())
 		if err != nil {
-			lastQuery.Unlock()
 			t.Fatalf("PrepareForEval: %v\n%s", err, text)
 		}
-		lastQuery.query, lastQuery.text, lastQuery.pq = query, text, pq
+		lastQuery.Lock()
+		if lastQuery.m == nil || len(lastQuery.m) >= 64 {
+			lastQuery.m = map[queryCacheKey]rego.PreparedEvalQuery{}
+		}
+		lastQuery.m[key] = pq
+		lastQuery.Unlock()
 	}
-	lastQuery.Unlock()
 	rs, err := pq.Eval(in.Context(replayContext(t, in)), rego.EvalParsedInput(in.Value()))
 	if err != nil {
 		t.Fatalf("Eval: %v", err)

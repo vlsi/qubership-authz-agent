@@ -51,6 +51,7 @@ func TestNegateRSQLRefusesOneGroupPastTheDepthOfAJSONDocument(t *testing.T) {
 // The child process has the stack of [costcheck.MaxStack], which a parser
 // that recursed once per group would exhaust.
 func TestNegateRSQLSurvivesAMillionGroups(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		text string

@@ -422,7 +422,8 @@ func TestTheSegmentsOfTheTypeArePreparedForAPatternThatMayDecide(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		filter, err := Project(m.filter, req(m.filter))
+		filterMod := m.filterModule(t)
+		filter, err := Project(filterMod, req(filterMod))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -431,7 +432,7 @@ func TestTheSegmentsOfTheTypeArePreparedForAPatternThatMayDecide(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := bulk.SharePasses(m.shared); err != nil {
+		if err := bulk.SharePasses(m.sharedQuery(t)); err != nil {
 			t.Fatal(err)
 		}
 		item, err := items[1].Input()
@@ -489,10 +490,7 @@ func TestTheFieldsLeftOutOfARequestDecideNothing(t *testing.T) {
 // reads. name names the policies in the report.
 func inappSameAsWhole(t *testing.T, m *inappModule, r inappRequest, name string) {
 	t.Helper()
-	whole := *m
-	check, filter := *m.check, *m.filter
-	check.index, filter.index = nil, nil
-	whole.check, whole.filter = &check, &filter
+	whole := m.withoutIndex()
 	for _, mode := range inappModes {
 		got, want := m.answer(t, mode, r), whole.answer(t, mode, r)
 		if !slices.Equal(got.answers, want.answers) || !maps.Equal(got.calls, want.calls) {
@@ -522,19 +520,39 @@ func TestAPolicyReadsItsFieldsBesideAPolicyThatDoesNotApply(t *testing.T) {
 				}
 			}
 			other := inappSet("s2", "resourceType == 'zzz'", inappDO, inappPolicy("p2", "true", inappDO, rules...))
-			for _, c := range conditions {
-				t.Run(c, func(t *testing.T) {
+			for _, name := range []string{"allows", "denies", "permits unless it denies", "simplified"} {
+				t.Run(left+"/"+right+"/"+name, func(t *testing.T) {
 					t.Parallel()
-					subject := inappRule("r2", "true", "subject.id == 'u1'", "ALLOW")
-					for name, set := range map[string]string{
-						"allows":                   inappSet("s1", "resourceType == 'doc'", inappDO, inappPolicy("p1", "true", inappDO, inappRule("r1", "true", c, "ALLOW"))),
-						"denies":                   inappSet("s1", "resourceType == 'doc'", inappDO, inappPolicy("p1", "true", inappDO, inappRule("r1", c, "true", "DENY"), subject)),
-						"permits unless it denies": inappSet("s1", "resourceType == 'doc'", inappPUD, inappPolicy("p1", "true", inappPUD, inappRule("r1", "true", c, "DENY"))),
-						"simplified":               inappSimplified("s1", c),
-					} {
-						m := inappLoad(t, []string{set, other})
-						for _, r := range requests {
-							inappSameAsWhole(t, m, r, name)
+					sets := make([]string, 0, len(conditions)+1)
+					for k, c := range conditions {
+						typ, id := fmt.Sprintf("doc%d", k), fmt.Sprintf("s1_%d", k)
+						target := fmt.Sprintf("resourceType == '%s'", typ)
+						var set string
+						switch name {
+						case "allows":
+							set = inappSet(id, target, inappDO, inappPolicy("p"+id, "true", inappDO, inappRule("r"+id, "true", c, "ALLOW")))
+						case "denies":
+							subject := inappRule("r2_"+id, "true", "subject.id == 'u1'", "ALLOW")
+							set = inappSet(id, target, inappDO, inappPolicy("p"+id, "true", inappDO, inappRule("r"+id, c, "true", "DENY"), subject))
+						case "permits unless it denies":
+							set = inappSet(id, target, inappPUD, inappPolicy("p"+id, "true", inappPUD, inappRule("r"+id, "true", c, "DENY")))
+						case "simplified":
+							set = strings.Replace(inappSimplified(id, c), "resourceType == 'doc'", target, 1)
+						}
+						sets = append(sets, set)
+					}
+					sets = append(sets, other)
+					m := inappLoad(t, sets)
+					for k, c := range conditions {
+						typ := fmt.Sprintf("doc%d", k)
+						for _, baseReq := range requests {
+							r := baseReq
+							r.claims = strings.ReplaceAll(baseReq.claims, `"doc"`, fmt.Sprintf("%q", typ))
+							r.items = slices.Clone(baseReq.items)
+							for j := range r.items {
+								r.items[j].ResourceType = typ
+							}
+							inappSameAsWhole(t, m, r, name+", "+c)
 						}
 					}
 				})

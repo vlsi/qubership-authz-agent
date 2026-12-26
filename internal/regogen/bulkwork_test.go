@@ -112,6 +112,8 @@ func TestAReaderThatLeavesDuringTheCallOfASourceDecidesNoSharedPass(t *testing.T
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	m := inappLoad(t, []string{inappIterate(inappSet("s", "true", inappDO, inappPolicy("p", "true", inappDO,
 		inappRule("r", "true", "subject.permissionScope.k CONTAINS ANY subject.g", "ALLOW"))))})
+	shared := m.sharedQuery(t)
+	allowQ := m.allowQuery(t)
 	synctest.Test(t, func(t *testing.T) {
 		src := &cancelledCall{entered: make(chan struct{})}
 		ctx := regobuiltins.WithCalls((&regobuiltins.HTTP{Transport: src, Token: own}).Context(t.Context()))
@@ -120,11 +122,11 @@ func TestAReaderThatLeavesDuringTheCallOfASourceDecidesNoSharedPass(t *testing.T
 		if err != nil {
 			t.Fatalf("NewBulk: %v", err)
 		}
-		if err := b.SharePasses(m.shared); err != nil {
+		if err := b.SharePasses(shared); err != nil {
 			t.Fatalf("SharePasses: %v", err)
 		}
 		allow := func(ctx context.Context, in *Input) (any, error) {
-			rs, err := m.allow.Eval(in.Context(ctx), rego.EvalParsedInput(in.Value()))
+			rs, err := allowQ.Eval(in.Context(ctx), rego.EvalParsedInput(in.Value()))
 			if err != nil {
 				return nil, err
 			}

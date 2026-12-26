@@ -933,21 +933,29 @@ func (p specPair) String() string {
 	return s
 }
 
-// specAliases returns the kinds that the tables answer as another kind, each
-// with that kind.
-func specAliases(t *testing.T) map[spectables.Kind]spectables.Kind {
-	t.Helper()
+var specAliasesOnce = sync.OnceValues(func() (map[spectables.Kind]spectables.Kind, error) {
 	text, err := os.ReadFile("agent-tables.json")
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	var tables struct {
 		Aliases map[spectables.Kind]spectables.Kind `json:"aliases"`
 	}
 	if err := json.Unmarshal(text, &tables); err != nil {
+		return nil, err
+	}
+	return tables.Aliases, nil
+})
+
+// specAliases returns the kinds that the tables answer as another kind, each
+// with that kind.
+func specAliases(t *testing.T) map[spectables.Kind]spectables.Kind {
+	t.Helper()
+	aliases, err := specAliasesOnce()
+	if err != nil {
 		t.Fatal(err)
 	}
-	return tables.Aliases
+	return aliases
 }
 
 // specPairs returns every pair of kinds the operators take. An alias of the
@@ -1116,7 +1124,9 @@ func TestEveryComparisonDecidesAsTheSpecification(t *testing.T) {
 				if len(examples) == 0 {
 					return
 				}
-				rails, negated := specAnswers(t, p, cases, examples, false), specAnswers(t, p, cases, examples, true)
+				tree := specTree(t, cases, p.perItem, specSelector)
+				rails := specAnswers(t, tree, cases, examples)
+				negated := specAnswersNegated(t, p, cases, examples, rails)
 				mu.Lock()
 				defer mu.Unlock()
 				for x, e := range examples {
@@ -1206,15 +1216,21 @@ func (r *specRequest) context() context.Context {
 	return regobuiltins.WithCalls(h.Context(context.Background()))
 }
 
-// specAnswers decides the examples with the module of the cases. The DENY
-// rule of a three-valued comparison reads where it is not false from the rails
-// of its leaves, as the agent does, or with negate from the negation of its
-// false rail.
-func specAnswers(t *testing.T, p specPair, cases []specCase, examples []specExample, negate bool) [][]specAnswer {
+// specQueryF decides only the f rail for cases evaluated with Options.negateNotF.
+const specQueryF = `package spec
+
+rails := [decide(c) | some c in input.cases]
+
+decide(name) := v if v := data.gen.allow with input.key[%q] as name
+`
+
+// specAnswers decides the examples with the module of the cases, reading where
+// a three-valued comparison is not false from the rails of its leaves.
+func specAnswers(t *testing.T, tree *policyir.Tree, cases []specCase, examples []specExample) [][]specAnswer {
 	t.Helper()
 	opt := agentOptions()
-	opt.negateNotF, opt.Decision = negate, false
-	m, err := Generate(specTree(t, cases, p.perItem, specSelector), table(t), opt)
+	opt.negateNotF, opt.Decision = false, false
+	m, err := Generate(tree, table(t), opt)
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -1253,6 +1269,55 @@ func specAnswers(t *testing.T, p specPair, cases []specCase, examples []specExam
 		for i, v := range rs[0].Expressions[0].Value.([]any) {
 			v := v.([]any)
 			out[x][i] = specAnswer{v[0] == true, v[1] == true, v[2] == true}
+		}
+	}
+	return out
+}
+
+// specAnswersNegated decides the DENY rail of every case under
+// Options.negateNotF, reusing rails for the ALLOW rails.
+func specAnswersNegated(t *testing.T, p specPair, cases []specCase, examples []specExample, rails [][]specAnswer) [][]specAnswer {
+	t.Helper()
+	sets := make([]string, len(cases))
+	for i, c := range cases {
+		sets[i] = specSets(i, c, specSelector)[1]
+	}
+	if len(sets) == 0 {
+		return rails
+	}
+	opt := agentOptions()
+	opt.negateNotF, opt.Decision = true, false
+	m, err := Generate(specLoad(t, sets, specPIPsOf(p.perItem)), table(t), opt)
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	pq := specPrepare(t, "data.spec.rails", m.Text, fmt.Sprintf(specQueryF, specSelector))
+	selectors := make([]*ast.Term, len(cases))
+	for c := range cases {
+		selectors[c] = ast.StringTerm(fmt.Sprintf("%df", c))
+	}
+	out := make([][]specAnswer, len(examples))
+	for x, e := range examples {
+		out[x] = slices.Clone(rails[x])
+		ids := make([]*ast.Term, len(e.cases))
+		for i, c := range e.cases {
+			ids[i] = selectors[c]
+		}
+		q := specAsk(m, e.l, e.r)
+		in, err := Project(m, q.req)
+		if err != nil {
+			t.Errorf("Project with %s: %v", e, err)
+			continue
+		}
+		obj := in.Value().(ast.Object)
+		obj.Insert(ast.StringTerm("cases"), ast.ArrayTerm(ids...))
+		rs, err := pq.Eval(in.Context(q.context()), rego.EvalParsedInput(obj))
+		if err != nil || len(rs) != 1 {
+			t.Errorf("Eval with %s: %v, %d results", e, err, len(rs))
+			continue
+		}
+		for j, v := range rs[0].Expressions[0].Value.([]any) {
+			out[x][j].f = v == true
 		}
 	}
 	return out
@@ -1436,6 +1501,7 @@ func specFilterPair(t *testing.T, rowKind, kind spectables.Kind) (decided, mixed
 // everything, under DENY_OVERRIDES. A set with iterate over the permission
 // scope does not enclose its own target.
 func TestAScopeComparisonLeavesTheRestOfATargetItsValue(t *testing.T) {
+	t.Parallel()
 	comparisons := map[spectables.Operator][]string{}
 	for _, op := range spectables.Operators {
 		const scope = "subject.permissionScope.region"

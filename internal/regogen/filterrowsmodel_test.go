@@ -523,17 +523,64 @@ type probeKey struct {
 	target, inPass bool
 }
 
+// treeHasDialectDiff reports whether any rule of tr carries a predicate whose
+// availability differs across the filter dialects.
+func treeHasDialectDiff(tr *genTree) bool {
+	diff := false
+	tr.eachSet(func(s *genSet) {
+		for _, p := range s.policies {
+			for _, r := range p.rules {
+				if r.pred == nil {
+					continue
+				}
+				_, custom := customPredicates[r.pred.name]
+				if s.simplified || !custom || r.pred.rsql == "" || r.pred.sql == "" || r.pred.mongo == "" ||
+					r.pred.querydsl == "" || strings.Contains(r.pred.rsql, "=like=") {
+					diff = true
+				}
+			}
+		}
+	})
+	return diff
+}
+
 // probeValue names one value of a probe.
 type probeValue struct {
-	probe        probeKey
-	subject, row string
-	pass         int
+	probe   probeKey
+	subject string
+	row     [5]string
+	pass    int
 }
 
 var (
 	probes      sync.Map // probeKey to func() *diffCheck
 	probeValues sync.Map // probeValue to valueSet
 )
+
+// probeRowKey identifies row by the columns that atom reads, so probes that do
+// not depend on unread columns share their cached result without allocating.
+func probeRowKey(atom string, row diffRow) [5]string {
+	if row.resource != "" {
+		return [5]string{4: row.resource}
+	}
+	if !strings.Contains(atom, "resource") {
+		return [5]string{}
+	}
+	if strings.Contains(atom, "resource ") || strings.HasSuffix(atom, "resource") {
+		return [5]string{4: row.name}
+	}
+	var key [5]string
+	for i, col := range [4]string{"a", "b", "c", "d"} {
+		if strings.Contains(atom, "resource."+col) {
+			if v, ok := row.cols[col]; ok {
+				key[i] = v
+			} else {
+				key[i] = "\x00"
+			}
+		}
+	}
+	return key
+}
 
 // probe is the value check/resource gives atom for the subject on row, read
 // from three sets of one rule: under DENY_UNLESS_PERMIT an ALLOW rule permits
@@ -545,7 +592,7 @@ func (m *rowModel) probe(atom string, target bool, pass int, row diffRow) valueS
 		return v
 	}
 	key := probeKey{atom, target, pass >= 0}
-	at := probeValue{key, m.s.name, row.name, pass}
+	at := probeValue{key, m.s.name, probeRowKey(atom, row), pass}
 	if v, ok := probeValues.Load(at); ok {
 		return v.(valueSet)
 	}

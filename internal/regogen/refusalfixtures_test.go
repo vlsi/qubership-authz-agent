@@ -111,6 +111,7 @@ func TestEachPlaceReadsAsTheKindItNames(t *testing.T) {
 // same sets, so that a new limit or place fails here until it has a case, or
 // an entry below with the reason it needs none.
 func TestEveryLimitAndReadPlaceHasACase(t *testing.T) {
+	t.Parallel()
 	pkgs, err := packages.Load(&packages.Config{
 		Mode: packages.NeedName | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 	}, ".", "../jsonpath")

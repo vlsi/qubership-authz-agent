@@ -33,6 +33,7 @@ import (
 
 	"authz-agent/internal/jsonvalue"
 	"authz-agent/internal/policyir"
+	"authz-agent/internal/regogen/spectables"
 )
 
 // This file compares check/filter with check/resource asked about each row,
@@ -179,12 +180,12 @@ var diffRows = func() []diffRow {
 }()
 
 func (r diffRow) values(t *testing.T) map[string]Resolved {
-	out := map[string]Resolved{}
+	out := make(map[string]Resolved, 4)
 	for _, col := range []string{"a", "b", "c", "d"} {
 		if v, ok := r.cols[col]; ok {
-			out[`["res",".`+col+`"]`] = resolved(t, "VALUE", strconv.Quote(v))
+			out[`["res",".`+col+`"]`] = Resolved{State: spectables.StateValue, Value: v}
 		} else {
-			out[`["res",".`+col+`"]`] = resolved(t, "ABSENT", "")
+			out[`["res",".`+col+`"]`] = Resolved{State: spectables.StateAbsent}
 		}
 	}
 	return out
@@ -193,15 +194,14 @@ func (r diffRow) values(t *testing.T) map[string]Resolved {
 // body is the request for operation on the row.
 func (r diffRow) body(t *testing.T, operation string) Body {
 	t.Helper()
-	text := r.resource
-	if text == "" {
-		b, err := json.Marshal(r.cols)
-		if err != nil {
-			t.Fatalf("the resource of row %s: %v", r.name, err)
-		}
-		text = string(b)
+	if r.resource != "" {
+		return inappItem(t, operation, r.resource)
 	}
-	return inappItem(t, operation, text)
+	o := jsonvalue.NewObject()
+	for k, v := range r.cols {
+		o.Set(k, v)
+	}
+	return Body{Operation: operation, ResourceType: "doc", HasResource: true, Resource: o}
 }
 
 func (r diffRow) text() textRow {
@@ -500,8 +500,16 @@ func checkFilterViolations(t *testing.T, tr *genTree, subjects []diffSubject,
 				some[ri], all[ri] = some[ri] || allowed, all[ri] && allowed
 			}
 		}
+		var sharedWant ruledRows
+		sameByDialect := !treeHasDialectDiff(tr)
+		if sameByDialect {
+			sharedWant = rowsByRule(t, tr, checks, s, rows, policyir.DialectRSQL)
+		}
 		for _, d := range append(slices.Clone(filterDialects), dialectCustom) {
-			want := rowsByRule(t, tr, checks, s, rows, d)
+			want := sharedWant
+			if !sameByDialect {
+				want = rowsByRule(t, tr, checks, s, rows, d)
+			}
 			if want.unread != "" && fa.Result != FilterDeny {
 				note(relFailureDeny, fmt.Sprintf("for %s, %s is reached, and check/filter(read) = %s, want %s",
 					s.name, want.unread, filterText(fa, policyir.DialectRSQL), FilterDeny))

@@ -88,6 +88,7 @@ var comparisonsOfLists = []struct {
 }
 
 func TestANodeThatDeniesOverAComparisonOfListsWithoutAValueDeniesTheFilter(t *testing.T) {
+	t.Parallel()
 	for _, place := range nodesThatDeny {
 		for _, c := range comparisonsOfLists {
 			if c.scope && place.name != ruleOfAnIterate {
@@ -116,11 +117,12 @@ func TestARuleThatDeniesRowsByAComparisonOfListsWithoutAValueDeniesTheFilter(t *
 }
 
 func TestACheckOverAComparisonOfListsWithoutAValueAllowsNothing(t *testing.T) {
+	t.Parallel()
 	check := func(place string, sets []string, condition, answer string, want bool) {
 		t.Helper()
 		m := inappLoad(t, sets)
 		var calls int
-		m.allow = withoutFunction(t, m.check.Text, "data."+agentOptions().Package+".allow", ListCompareDecl, &calls)
+		m.setAllow(withoutFunction(t, m.check.Text, "data."+agentOptions().Package+".allow", ListCompareDecl, &calls))
 		r := inappRequest{claims: inappClaims, items: []Body{inappItem(t, "read", `{"a": ["r1", "r2"], "b": "x1"}`)}, answer: answer}
 		if got := m.answer(t, inappCheck, r).answers[0]; (got == "allow") != want {
 			t.Errorf("%s in %s: check = %s, want allow = %t", condition, place, got, want)
@@ -164,7 +166,7 @@ func checkFilterWithout(t *testing.T, decl *ast.Builtin, place, set, condition, 
 	t.Helper()
 	m := inappLoad(t, allowsBeside(set))
 	var calls int
-	m.status = withoutFunction(t, m.filter.Text, FilterQuery(DefaultOptions().Package), decl, &calls)
+	m.setStatus(withoutFunction(t, m.filterModule(t).Text, FilterQuery(DefaultOptions().Package), decl, &calls))
 	r := inappRequest{claims: inappClaims, items: []Body{inappItem(t, "read", `{}`)}, answer: answer}
 	if got := m.answer(t, inappFilter, r).answers[0]; !strings.HasPrefix(got, "{Result:"+want+" ") {
 		t.Errorf("%s in %s: check/filter = %s, want %s", condition, place, got, want)

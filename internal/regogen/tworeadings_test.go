@@ -161,17 +161,33 @@ func (n *twoReadingsNode) target() string {
 }
 
 func (n *twoReadingsNode) json() string {
+	return n.jsonFor("")
+}
+
+func (n *twoReadingsNode) jsonFor(resourceType string) string {
+	target := n.target()
+	if resourceType != "" && target != "false" {
+		if target == "true" {
+			target = fmt.Sprintf("resourceType == '%s'", resourceType)
+		} else {
+			parts := strings.Split(target, " OR ")
+			for i, p := range parts {
+				parts[i] = fmt.Sprintf("resourceType == '%s' AND %s", resourceType, p)
+			}
+			target = strings.Join(parts, " OR ")
+		}
+	}
 	switch n.kind {
 	case "rule":
 		return fmt.Sprintf(`{"ruleId": %q, "target": %s, "effect": %q, "tenantId": "t1"}`, n.id,
-			genJSON(n.target()), n.effect)
+			genJSON(target), n.effect)
 	case "policy":
 		var rs []string
 		for _, k := range n.kids {
 			rs = append(rs, k.json())
 		}
 		return fmt.Sprintf(`{"policyId": %q, "target": %s, "combiningAlgorithm": %q, "tenantId": "t1", `+
-			`"rules": [%s]}`, n.id, genJSON(n.target()), n.alg, strings.Join(rs, ", "))
+			`"rules": [%s]}`, n.id, genJSON(target), n.alg, strings.Join(rs, ", "))
 	}
 	var ps, ss []string
 	for _, k := range n.kids {
@@ -185,19 +201,20 @@ func (n *twoReadingsNode) json() string {
 	if n.iterate != "" {
 		it = fmt.Sprintf(`{"foreach": "subject.permissionScope", "combiningAlgorithm": %q}`, n.iterate)
 	}
-	return railSet(n.id, n.target(), n.alg, it, ps, ss...)
+	return railSet(n.id, target, n.alg, it, ps, ss...)
 }
 
 // twoReadingsTrees draws random trees of sets, policies, and rules.
 type twoReadingsTrees struct {
-	r     *rand.Rand
-	count int
-	nodes []*twoReadingsNode
+	r      *rand.Rand
+	prefix string
+	count  int
+	nodes  []*twoReadingsNode
 }
 
 func (g *twoReadingsTrees) node(kind string, depth int) *twoReadingsNode {
 	g.count++
-	n := &twoReadingsNode{kind: kind, id: fmt.Sprintf("%s%d", kind[:1], g.count),
+	n := &twoReadingsNode{kind: kind, id: fmt.Sprintf("%s%s%d", g.prefix, kind[:1], g.count),
 		tgt: []string{"T", "T", "T", "F"}[g.r.IntN(4)], form: g.r.IntN(len(unknownTargets))}
 	g.nodes = append(g.nodes, n)
 	switch kind {
@@ -269,36 +286,100 @@ func twoReadingsWant(tops []*twoReadingsNode, passes []string) (allow bool, want
 	return false, "deny", len(us)
 }
 
-// twoReadingsCheck generates the module of sets and compares its answer with
-// allow and want. Every other tree reads where a condition is not false as
-// the negation of a rule (Options.negateNotF), so the rails of the leaves
-// and the negation are compared through the same answer. With several
-// unknown targets the decision may be unknown where one reading of them
-// all would settle it: the generator reads the cases where some of them hold
-// and others do not as unknown, so the decision may be unknown where want is
-// deny, and, with exactPermit unset, also where want is permit.
-func twoReadingsCheck(t *testing.T, i int, sets []string, src railSource, allow bool, want string, unknowns int,
-	exactPermit bool) {
+type twoReadingsCase struct {
+	i           int
+	sets        []string
+	src         railSource
+	allow       bool
+	want        string
+	unknowns    int
+	exactPermit bool
+}
+
+// runTwoReadingsCases compares the answer of each tree with its allow and
+// want. One module holds the top-level sets of 50 trees, each set under the
+// resource type of its tree, so the root combines the sets of one tree only.
+// Every other tree reads where a condition is not false as the negation of a
+// rule (Options.negateNotF), so the rails of the leaves and the negation are
+// compared through the same answer. With several unknown targets the decision
+// may be unknown where one reading of them all would settle it: the generator
+// reads the cases where some of them hold and others do not as unknown, so the
+// decision may be unknown where want is deny, and, with exactPermit unset, also
+// where want is permit.
+func runTwoReadingsCases(t *testing.T, cases []twoReadingsCase) {
 	t.Helper()
-	opt := railOptions()
-	opt.negateNotF = i%2 == 1
-	gotAllow, dec, err := railAnswerOf(t, sets, src, railPIPg, "", opt)
-	if err != nil {
-		t.Fatalf("tree %d: %v\n%s", i, err, strings.Join(sets, ",\n"))
+	const batchSize = 50
+	var batches [][]twoReadingsCase
+	for parity := range 2 {
+		var cur []twoReadingsCase
+		for _, c := range cases {
+			if c.i%2 != parity {
+				continue
+			}
+			cur = append(cur, c)
+			if len(cur) == batchSize {
+				batches = append(batches, cur)
+				cur = nil
+			}
+		}
+		if len(cur) > 0 {
+			batches = append(batches, cur)
+		}
 	}
-	got := fmt.Sprint(dec)
-	if dec == nil {
-		got = "unknown"
-	}
-	if gotAllow {
-		got = "permit"
-	}
-	if unknowns > 1 && got == "unknown" && (want == "deny" || want == "permit" && !exactPermit) {
-		return
-	}
-	if gotAllow != allow || got != want {
-		t.Errorf("tree %d (negateNotF %t): allow(read) = %v, decision %s; want %v, %s\n%s", i, opt.negateNotF,
-			gotAllow, got, allow, want, strings.Join(sets, ",\n"))
+	const workers = 4
+	for w := range workers {
+		t.Run(fmt.Sprint(w), func(t *testing.T) {
+			t.Parallel()
+			for bi := w; bi < len(batches); bi += workers {
+				batch := batches[bi]
+				opt := railOptions()
+				opt.negateNotF = batch[0].i%2 == 1
+				var batchSets []string
+				for _, c := range batch {
+					batchSets = append(batchSets, c.sets...)
+				}
+				m, err := railModule(t, batchSets, railPIPg, opt)
+				if err != nil {
+					t.Fatalf("batch %d: %v", bi, err)
+				}
+				for _, c := range batch {
+					body := Body{Operation: "read", ResourceType: fmt.Sprintf("t%d", c.i),
+						Resource: mustDecode(t, `{"p": "a"}`), HasResource: true}
+					view := m.ForBody(body)
+					values := map[string]Resolved{}
+					view.Resolve(body, values)
+					values[`["subj","g"]`] = resolved(t, "ERROR", "")
+					passes := []map[string]Resolved{{}}
+					if c.src.domain != "" {
+						passes = nil
+						for _, d := range strings.Split(c.src.domain, ",") {
+							passes = append(passes, map[string]Resolved{`["subj","permissionScope.domain"]`: resolved(t, "VALUE", genJSON(d))})
+						}
+					}
+					in, err := Project(view, Request{Body: body, Values: values, Scope: &Scope{Passes: passes}})
+					if err != nil {
+						t.Fatalf("tree %d: Project: %v\n%s", c.i, err, strings.Join(c.sets, ",\n"))
+					}
+					gotAllow := evalInput(t, m, in, "allow") == true
+					got := "permit"
+					if !gotAllow {
+						if dec := evalInput(t, m, in, "decision"); dec == nil {
+							got = "unknown"
+						} else {
+							got = fmt.Sprint(dec)
+						}
+					}
+					if c.unknowns > 1 && got == "unknown" && (c.want == "deny" || c.want == "permit" && !c.exactPermit) {
+						continue
+					}
+					if gotAllow != c.allow || got != c.want {
+						t.Errorf("tree %d (negateNotF %t): allow(read) = %v, decision %s; want %v, %s\n%s", c.i, opt.negateNotF,
+							gotAllow, got, c.allow, c.want, strings.Join(c.sets, ",\n"))
+						return
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -311,8 +392,9 @@ func twoReadingsCheck(t *testing.T, i int, sets []string, src railSource, allow 
 // set.
 func TestAFailedTargetDecidesAsItsTwoReadingsDo(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
+	cases := make([]twoReadingsCase, 0, 1000)
 	for i := range 1000 {
-		g := &twoReadingsTrees{r: r}
+		g := &twoReadingsTrees{r: r, prefix: fmt.Sprintf("t%d_", i)}
 		tops := g.tops()
 		src := railSource{"g failed", "ERROR", false, ""}
 		if r.IntN(3) == 0 {
@@ -322,15 +404,14 @@ func TestAFailedTargetDecidesAsItsTwoReadingsDo(t *testing.T) {
 			g.nodes[r.IntN(len(g.nodes))].tgt = "U"
 		}
 		allow, want, unknowns := twoReadingsWant(tops, nil)
+		typ := fmt.Sprintf("t%d", i)
 		var sets []string
 		for _, s := range tops {
-			sets = append(sets, s.json())
+			sets = append(sets, s.jsonFor(typ))
 		}
-		twoReadingsCheck(t, i, sets, src, allow, want, unknowns, true)
-		if t.Failed() {
-			return
-		}
+		cases = append(cases, twoReadingsCase{i, sets, src, allow, want, unknowns, true})
 	}
+	runTwoReadingsCases(t, cases)
 }
 
 // As TestAFailedTargetDecidesAsItsTwoReadingsDo, under an iterate of two
@@ -339,8 +420,9 @@ func TestAFailedTargetDecidesAsItsTwoReadingsDo(t *testing.T) {
 func TestAFailedTargetThatReadsThePassDecidesAsItsTwoReadingsDo(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	passes := []string{"a", "b"}
+	cases := make([]twoReadingsCase, 0, 1000)
 	for i := range 1000 {
-		g := &twoReadingsTrees{r: r}
+		g := &twoReadingsTrees{r: r, prefix: fmt.Sprintf("t%d_", i)}
 		tops := g.tops()
 		tops[0].iterate = twoReadingsAlgs[r.IntN(4)]
 		inner := below(tops[0])
@@ -349,15 +431,14 @@ func TestAFailedTargetThatReadsThePassDecidesAsItsTwoReadingsDo(t *testing.T) {
 			inner[r.IntN(len(inner))].tgt = "U"
 		}
 		allow, want, unknowns := twoReadingsWant(tops, passes)
+		typ := fmt.Sprintf("t%d", i)
 		var sets []string
 		for _, s := range tops {
-			sets = append(sets, s.json())
+			sets = append(sets, s.jsonFor(typ))
 		}
-		twoReadingsCheck(t, i, sets, railSource{"g failed", "ERROR", false, "a,b"}, allow, want, unknowns, true)
-		if t.Failed() {
-			return
-		}
+		cases = append(cases, twoReadingsCase{i, sets, railSource{"g failed", "ERROR", false, "a,b"}, allow, want, unknowns, true})
 	}
+	runTwoReadingsCases(t, cases)
 }
 
 // subject allowed or denied over the write decision of a random tree with a
@@ -369,8 +450,9 @@ func TestAFailedTargetThatReadsThePassDecidesAsItsTwoReadingsDo(t *testing.T) {
 func TestSubjectAllowedOverAFailedTargetDecidesAsItsTwoReadingsDo(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	passes := []string{"a", "b"}
+	cases := make([]twoReadingsCase, 0, 1000)
 	for i := range 1000 {
-		g := &twoReadingsTrees{r: r}
+		g := &twoReadingsTrees{r: r, prefix: fmt.Sprintf("t%d_", i)}
 		tops := g.tops()
 		g.nodes[r.IntN(len(g.nodes))].tgt = "U"
 		if r.IntN(2) == 0 {
@@ -410,12 +492,11 @@ func TestSubjectAllowedOverAFailedTargetDecidesAsItsTwoReadingsDo(t *testing.T) 
 		for _, s := range tops {
 			ws = append(ws, s.json())
 		}
-		sets := []string{railSet("w", "operation == 'write'", "PERMIT_OVERRIDES", "", nil, ws...),
-			railSet("r", railReadOnly, "DENY_UNLESS_PERMIT", "", []string{railStrictPolicy("rp", "true", leaf)})}
-		twoReadingsCheck(t, i, sets, railSource{"g failed", "ERROR", false, "a,b"}, want == "permit", want,
-			len(us), false)
-		if t.Failed() {
-			return
-		}
+		typ := fmt.Sprintf("t%d", i)
+		sets := []string{railSet(fmt.Sprintf("t%d_w", i), fmt.Sprintf("resourceType == '%s' AND operation == 'write'", typ), "PERMIT_OVERRIDES", "", nil, ws...),
+			railSet(fmt.Sprintf("t%d_r", i), fmt.Sprintf("resourceType == '%s' AND operation == 'read'", typ), "DENY_UNLESS_PERMIT", "", []string{railStrictPolicy(fmt.Sprintf("t%d_rp", i), "true", leaf)})}
+		cases = append(cases, twoReadingsCase{i, sets, railSource{"g failed", "ERROR", false, "a,b"}, want == "permit", want,
+			len(us), false})
 	}
+	runTwoReadingsCases(t, cases)
 }

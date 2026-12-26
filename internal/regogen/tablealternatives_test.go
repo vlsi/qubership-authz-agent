@@ -162,6 +162,7 @@ func TestANodeWithABlankAlgorithmDeniesWhateverTheTablesAbsentAlgorithm(t *testi
 // edited entry is permit. The set above the policy passes permit and deny on
 // and has another algorithm, so the edit changes the policy alone.
 func TestEachAlgorithmEntryDecidesItsNode(t *testing.T) {
+	t.Parallel()
 	rules := map[string]string{
 		"permit": `{"ruleId": "r1", "target": "true", "effect": "ALLOW", "tenantId": "t1"}`,
 		"deny":   `{"ruleId": "r1", "target": "true", "effect": "DENY", "tenantId": "t1"}`,

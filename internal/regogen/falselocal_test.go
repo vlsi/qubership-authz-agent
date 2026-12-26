@@ -140,6 +140,7 @@ func TestAFalseConditionOverTheRequestCallsNoSource(t *testing.T) {
 	r := inappRequests(t)[1]
 	r.items = []Body{r.items[0], r.items[0]}
 	var mu sync.Mutex
+	var aloneCache sync.Map
 	found := map[string]inappExample{}
 	falses, called := 0, make([]bool, len(falseLocalPlaces))
 	t.Run("cases", func(t *testing.T) {
@@ -149,7 +150,13 @@ func TestAFalseConditionOverTheRequestCallsNoSource(t *testing.T) {
 				for i := w; i < len(cases); i += workers {
 					c := cases[i]
 					place := falseLocalPlaces[c.place]
-					alone := inappLoad(t, []string{inappAllow("s1", "true", c.local)}).answer(t, inappCheck, r).answers[0]
+					var alone string
+					if v, ok := aloneCache.Load(c.local); ok {
+						alone = v.(string)
+					} else {
+						alone = inappLoad(t, []string{inappAllow("s1", "true", c.local)}).answer(t, inappCheck, r).answers[0]
+						aloneCache.Store(c.local, alone)
+					}
 					sets := place.build(c.local, c.source)
 					calls := falseLocalCalls(t, sets, r)
 					mu.Lock()
