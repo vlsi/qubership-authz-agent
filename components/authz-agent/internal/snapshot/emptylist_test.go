@@ -32,7 +32,13 @@ const emptiesList = `: the DENY rule depends on the resource and has no predicat
 // a by the user u1, who holds the role R.
 func calculationResult(t *testing.T, r *Registry, resourceType string) string {
 	t.Helper()
-	claims := mustObject(t, `{"sub": "u1", "realm_access": {"roles": ["R"]}}`).(*jsonvalue.Object)
+	return calculationResultOf(t, r, `{"sub": "u1", "realm_access": {"roles": ["R"]}}`, resourceType)
+}
+
+// calculationResultOf is calculationResult for the subject of the claims.
+func calculationResultOf(t *testing.T, r *Registry, subject, resourceType string) string {
+	t.Helper()
+	claims := mustObject(t, subject).(*jsonvalue.Object)
 	op := "read"
 	a, err := r.Filter(t.Context(), FilterRequest{Subject: Subject{Tenant: "a", Claims: claims},
 		ResourceType: resourceType, Operation: &op})

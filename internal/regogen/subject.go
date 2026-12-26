@@ -227,10 +227,9 @@ var (
 		claimObject: stateOnly(spectables.StatePIPNull),
 	}
 	// rolesClaim is subject.roles: a missing or null claim is PIP_NULL, a
-	// null collection; an empty list is ABSENT, a subject without roles; a
-	// list of strings, numbers, and booleans is itself. Every other claim is
-	// ERROR, the mark of a token whose roles the agent refuses
-	// ([Subject.RolesRefused]).
+	// null collection; an empty list is EMPTY_COLL; a list of strings,
+	// numbers, and booleans is itself. Every other claim is ERROR, the mark of
+	// a token whose roles the agent refuses ([Subject.RolesRefused]).
 	rolesClaim = claimReading{
 		claimMissing: stateOnly(spectables.StatePIPNull), claimNull: stateOnly(spectables.StatePIPNull),
 		claimString: stateOnly(spectables.StateError), claimNumber: stateOnly(spectables.StateError),
@@ -272,7 +271,7 @@ func splitScopes(v jsonvalue.Value) Resolved {
 func roleList(v jsonvalue.Value) Resolved {
 	l := v.([]jsonvalue.Value)
 	if len(l) == 0 {
-		return Resolved{State: spectables.StateAbsent}
+		return Resolved{State: spectables.StateEmptyColl}
 	}
 	for _, r := range l {
 		switch r.(type) {

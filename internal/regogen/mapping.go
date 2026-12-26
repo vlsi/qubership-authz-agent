@@ -48,7 +48,7 @@ import (
 // mapping_key_kinds=any, mapping_self_key=EMPTY, mapping_key_error=ERR,
 // mapping_key_nonvalue=EMPTY, permissions_without_mapping=ABSENT,
 // product_mapping_only_without_custom=true, custom_mapping_empty_counts=true,
-// roles_empty=ABSENT, scope_outside_iterate=SCOPE_OUTSIDE.
+// roles_empty=EMPTY_COLL, scope_outside_iterate=SCOPE_OUTSIDE.
 //
 // The generator decodes the tables and indexes them by attribute
 // ([mappingIndex]). A request reads each attribute once. Its cost grows
@@ -261,11 +261,6 @@ func (m *Module) mappingKeyValues(key string, req *Request) ([]jsonvalue.Value, 
 	default:
 		var ok bool
 		if v, ok = req.Values[specKey("subj", name)]; !ok {
-			v = Resolved{State: spectables.StateAbsent}
-		}
-	}
-	if name == "roles" && v.State == spectables.StateValue {
-		if l, ok := v.Value.([]jsonvalue.Value); ok && len(l) == 0 {
 			v = Resolved{State: spectables.StateAbsent}
 		}
 	}

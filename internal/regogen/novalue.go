@@ -112,11 +112,9 @@ var noValueTable = func() map[nvKey]nvForm {
 	set(inFilter, formKeep, []spectables.State{spectables.StatePIPNull}, nvRemote)
 	set(inFilter, formEmpty, []spectables.State{spectables.StatePIPEmpty}, nvRemote)
 	set(inFilter, formValue, []spectables.State{spectables.StateSingleOdd}, nvRemote)
-	// An empty collection or selection goes into a call as []; no roles go
-	// in as null.
+	// An empty collection or selection goes into a call as [].
 	set(inBody, formEmpty, []spectables.State{spectables.StateEmptyColl, spectables.StateEmptySel},
-		nvSubjectScalar, nvSubjectScopes, nvSubjectOther, nvPermissions, nvToken, nvResource)
-	set(inBody, formEmpty, []spectables.State{spectables.StateEmptySel}, nvSubjectRoles)
+		nvSubjectScalar, nvSubjectRoles, nvSubjectScopes, nvSubjectOther, nvPermissions, nvToken, nvResource)
 	return t
 }()
 

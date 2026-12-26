@@ -133,7 +133,7 @@ func TestSubjectOfReadsAClaimByItsJSONType(t *testing.T) {
 		{"roles", `{"realm_access": {"roles": true}}`, spectables.StateError, "", "ADR-0095 R19"},
 		{"roles", `{"realm_access": {"roles": ["r"]}}`, spectables.StateValue, `["r"]`, "golden ic72-sub-null"},
 		{"roles", `{"realm_access": {"roles": ["r", 5, true]}}`, spectables.StateValue, `["r",5,true]`, "ADR-0095 R19"},
-		{"roles", `{"realm_access": {"roles": []}}`, spectables.StateAbsent, "", "golden r29gaps-user-without-roles"},
+		{"roles", `{"realm_access": {"roles": []}}`, spectables.StateEmptyColl, "", "ADR-0098, Definitions, Subject without roles"},
 		{"roles", `{"realm_access": {"roles": {"k": "v"}}}`, spectables.StateError, "", "ADR-0095 R19"},
 		{"roles", `{"realm_access": {"roles": ["r", null]}}`, spectables.StateError, "", "ADR-0095 R19"},
 		{"roles", `{"realm_access": {"roles": ["r", ["s"]]}}`, spectables.StateError, "", "ADR-0095 R19"},
@@ -398,9 +398,6 @@ func TestSubjectApplyDecidesAClaimWithoutAValue(t *testing.T) {
 			"subject.roles IS NOT EMPTY", `{"sub": "u", "realm_access": {"roles": []}}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if strings.Contains(tc.claims, `"roles": []`) {
-				t.Skip("roleList gives an empty list of roles the state ABSENT, where the tables expect EMPTY_COLL (ADR-0098)")
-			}
 			m, err := Generate(tenantWithSet(t, tc.algorithm, tc.effect, tc.condition), table(t), DefaultOptions())
 			if err != nil {
 				t.Fatalf("Generate: %v", err)

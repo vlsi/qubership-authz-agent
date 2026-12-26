@@ -348,13 +348,18 @@ func TestPIPFunction_SendsTheRequestOfTheDeclaration(t *testing.T) {
 			name: "M2M", want: `{"method": "POST", "url": "http://g", "headers": {}, "raise_error": false,
 				"pip": "subject.g", "body": {"requestAttributes": {"m": true}}}`, response: answer, state: "VALUE"}})
 	})
-	t.Run("subject.roles without roles in requestAttributes", func(t *testing.T) {
-		req := Request{Values: map[string]Resolved{`["subj","roles"]`: resolved(t, "EMPTY_COLL", "")}}
-		checkPIPCases(t, `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g", "requestAttributes":
-			{"r": "${subject.roles}"}}`, req, []pipCase{{name: "no roles",
-			want: `{"method": "POST", "url": "http://g", "headers": {}, "raise_error": false, "pip": "subject.g",
-				"body": {"requestAttributes": {"r": null}}}`, response: answer, state: "VALUE"}})
-	})
+	for _, tt := range []struct{ name, state, sent string }{
+		{"subject.roles without the claim in requestAttributes", "PIP_NULL", `null`},
+		{"subject.roles of an empty list in requestAttributes", "EMPTY_COLL", `[]`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := Request{Values: map[string]Resolved{`["subj","roles"]`: resolved(t, tt.state, "")}}
+			checkPIPCases(t, `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g", "requestAttributes":
+				{"r": "${subject.roles}"}}`, req, []pipCase{{name: tt.state,
+				want: `{"method": "POST", "url": "http://g", "headers": {}, "raise_error": false, "pip": "subject.g",
+					"body": {"requestAttributes": {"r": ` + tt.sent + `}}}`, response: answer, state: "VALUE"}})
+		})
+	}
 	t.Run("a HEADER PIP in requestAttributes", func(t *testing.T) {
 		const decl = `{"name": "subject.g", "pipType": "GENERAL", "url": "http://g", "requestAttributes":
 			{"h": "${subject.hd}", "n": "${subject.hn}"}},

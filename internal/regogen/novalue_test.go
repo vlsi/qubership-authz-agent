@@ -75,10 +75,11 @@ var noValueLegacy = []struct {
 		formFail, "", "ADR-0098 R16"},
 	{nvSubjectScalar, inPath, []spectables.State{spectables.StateNull, spectables.StateAbsent},
 		formFail, "", "ADR-0098 R18"},
-	// a user without a realm role, ABSENT, sends "r": null
-	{nvSubjectRoles, inBody, []spectables.State{spectables.StateAbsent}, formNull,
+	// a user without the claim realm_access.roles, PIP_NULL, sends "r": null
+	{nvSubjectRoles, inBody, []spectables.State{spectables.StateAbsent, spectables.StatePIPNull}, formNull,
 		"round36/gaps-candidates.json r36gaps-ra-no-roles read-a-n", ""},
-	{nvSubjectRoles, inBody, []spectables.State{spectables.StateEmptyColl}, formNull, "", "no golden and no ADR rule: the form the agent wrote before"},
+	{nvSubjectRoles, inBody, []spectables.State{spectables.StateEmptyColl}, formEmpty, "",
+		"no golden; ADR-0098, Definitions, Subject without roles: the roles of the claim [] are an empty list"},
 	{nvSubjectRoles, inBody, []spectables.State{spectables.StateEmptySel}, formEmpty, "", "no golden and no ADR rule: the form the agent wrote before"},
 	// a named claim the token lacks sends "e": null
 	{nvToken, inBody, []spectables.State{spectables.StatePIPEmpty}, formNull,

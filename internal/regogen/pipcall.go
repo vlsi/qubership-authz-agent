@@ -114,7 +114,7 @@ var (
 //	general_single_list_is_odd=true, pip_set_dedupe=true, idiom_pip_set_key=value,
 //	pip_single_as_scalar=true, pip_one_call_per_request=false
 //
-// The functions depart from the profile six times:
+// The functions depart from the profile seven times:
 //
 //   - A body that is not empty and is not one JSON value, such as an HTML
 //     page or truncated JSON, fails the PIP, where the profile and the
@@ -137,6 +137,9 @@ var (
 //     request of one decision request from its cache, so a PIP that two
 //     operands read is called once. No answer is reused across decision
 //     requests, whatever the declaration's cacheable says.
+//   - Against request_attr_roles_empty=null, ${subject.roles} in
+//     requestAttributes is [] where the claim realm_access.roles is []; it is
+//     null, as in the profile, where the claim is missing or null.
 
 // pipPlaceholders returns the keys of the subject's operands that a call of
 // the plan plan of decl puts into its request, which [Project] needs in
